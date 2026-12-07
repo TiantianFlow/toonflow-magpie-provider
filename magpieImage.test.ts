@@ -1,18 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import provider from "./magpieImage";
 
-const EDIT_RATIOS = {
-  "seedream-5.5": ["1:1"],
-  "seedream-5.0": ["1:1", "16:9", "9:16", "4:3", "3:4"],
-  "seedream-5.0-pro": ["1:1", "16:9", "9:16", "4:3", "3:4"],
-  "nano-banana-2": ["1:1", "16:9", "9:16", "4:3", "3:4"],
-  "nano-banana-2-lite": ["1:1", "16:9", "9:16", "4:3", "3:4"],
-  "gpt-image-2": ["1:1", "16:9", "9:16", "4:3", "3:4"],
+const EDIT_PROFILES = {
+  "seedream-5.5": [["1K", "1:1"], ["2K", "1:1"]],
+  "seedream-5.0": [["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]],
+  "seedream-5.0-pro": [["1K", "1:1"], ["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]],
+  "nano-banana-2": [["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"], ["1K", "1:1"], ["1K", "16:9"], ["1K", "9:16"], ["1K", "4:3"], ["1K", "3:4"]],
+  "nano-banana-2-lite": [["1K", "1:1"], ["1K", "16:9"], ["1K", "9:16"], ["1K", "4:3"], ["1K", "3:4"]],
+  "gpt-image-2": [["2K", "16:9"], ["1K", "1:1"], ["2K", "1:1"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]],
 };
 
 const UNPROFILED_MODELS = ["seedream-5.0-flash", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst"];
 const TOONFLOW_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"];
-const ALL_MODELS = [...Object.keys(EDIT_RATIOS), ...UNPROFILED_MODELS];
+const PROFILED_MODELS = Object.keys(EDIT_PROFILES);
+const ALL_MODELS = [...PROFILED_MODELS, ...UNPROFILED_MODELS];
+const RATIO_MAPPINGS = { "3:2": "4:3", "2:3": "3:4", "21:9": "16:9" };
 
 type CapturedRequest = { fields: Record<string, string>; fieldNames: string[] };
 
@@ -55,24 +57,49 @@ async function edit(model: string, request: Record<string, unknown>) {
   return captured[0];
 }
 
+function expectedSize(model: string, requestedRatio: string): string {
+  const supported = [...new Set(EDIT_PROFILES[model].map(([, ratio]) => ratio))];
+  const mappedRatio = supported.length === 1 && supported[0] === "1:1" ? "1:1" : supported.includes(requestedRatio) ? requestedRatio : RATIO_MAPPINGS[requestedRatio];
+  if (!mappedRatio) throw new Error(`No expected mapping for ${model} ${requestedRatio}`);
+  const [tier, ratio] = EDIT_PROFILES[model].find(([, candidate]) => candidate === mappedRatio)!;
+  const longest = tier === "1K" ? 1024 : tier === "1.5K" ? 1536 : 2048;
+  const [widthRatio, heightRatio] = ratio.split(":").map(Number);
+  if (widthRatio > heightRatio) return `${longest}x${Math.round((longest * heightRatio) / widthRatio)}`;
+  if (heightRatio > widthRatio) return `${Math.round((longest * widthRatio) / heightRatio)}x${longest}`;
+  return `${longest}x${longest}`;
+}
+
 describe("Magpie image edit geometry", () => {
-  test("maps every Toonflow ratio to a supported edit ratio", async () => {
-    for (const model of Object.keys(EDIT_RATIOS)) {
+  test("maps every Toonflow ratio to a profile-bearing model pair", async () => {
+    for (const model of PROFILED_MODELS) {
       for (const ratio of TOONFLOW_RATIOS) {
         const result = await edit(model, { ratio });
-        expect(EDIT_RATIOS[model]).toContain(result.fields.size);
-        expect(result.fields).not.toHaveProperty("quality");
+        expect(result.fields.size).toBe(expectedSize(model, ratio));
         expect(result.fieldNames.filter((name) => name === "size" || name === "editRatio")).toHaveLength(1);
       }
     }
   });
 
   test("uses documented mappings", async () => {
-    expect((await edit("seedream-5.0", { ratio: "3:2" })).fields.size).toBe("4:3");
-    expect((await edit("seedream-5.0", { ratio: "2:3" })).fields.size).toBe("3:4");
-    expect((await edit("seedream-5.0", { ratio: "21:9" })).fields.size).toBe("16:9");
-    expect((await edit("seedream-5.5", { ratio: "16:9" })).fields.size).toBe("1:1");
-    expect((await edit("seedream-5.5", { ratio: "3:4" })).fields.size).toBe("1:1");
+    expect((await edit("seedream-5.0", { ratio: "3:2" })).fields.size).toBe("2048x1536");
+    expect((await edit("seedream-5.0", { ratio: "2:3" })).fields.size).toBe("1536x2048");
+    expect((await edit("seedream-5.0", { ratio: "21:9" })).fields.size).toBe("2048x1152");
+    expect((await edit("seedream-5.5", { ratio: "16:9" })).fields.size).toBe("1024x1024");
+    expect((await edit("seedream-5.5", { ratio: "3:4" })).fields.size).toBe("1024x1024");
+  });
+
+  test("sends exact seedream and gpt profile pairs", async () => {
+    expect((await edit("seedream-5.0", { ratio: "16:9" })).fields.size).toBe("2048x1152");
+    expect((await edit("seedream-5.0", { ratio: "4:3" })).fields.size).toBe("2048x1536");
+    expect((await edit("gpt-image-2", { ratio: "16:9" })).fields.size).toBe("2048x1152");
+    expect((await edit("gpt-image-2", { ratio: "4:3" })).fields.size).toBe("2048x1536");
+  });
+
+  test("keeps GPT quality and omits unsupported edit quality", async () => {
+    for (const model of PROFILED_MODELS) {
+      const result = await edit(model, { ratio: "4:3", quality: "high" });
+      expect(result.fields.quality).toBe(model === "gpt-image-2" ? "high" : undefined);
+    }
   });
 
   test("sends one geometry field or none and never both tier and ratio", async () => {
@@ -80,12 +107,21 @@ describe("Magpie image edit geometry", () => {
       const combined = await edit(model, { ratio: "3:2", size: "2K", quality: "high" });
       const geometryNames = combined.fieldNames.filter((name) => name === "size" || name === "editRatio");
       expect(geometryNames).toHaveLength(UNPROFILED_MODELS.includes(model) ? 0 : 1);
+      expect(combined.fields.quality).toBe(model === "gpt-image-2" ? "high" : undefined);
       if (UNPROFILED_MODELS.includes(model)) {
         expect(combined.fields).not.toHaveProperty("size");
         expect(combined.fields).not.toHaveProperty("quality");
       }
     }
     const profiled = await edit("gpt-image-2", { ratio: "3:2", size: "2K", quality: "high" });
-    expect(profiled.fields).toEqual({ model: "opendesign-plugin/gpt-image-2", prompt: "edit this image", n: "1", size: "4:3", quality: "high" });
+    expect(profiled.fields).toEqual({ model: "opendesign-plugin/gpt-image-2", prompt: "edit this image", n: "1", size: "2048x1536", quality: "high" });
+  });
+
+  test("unprofiled models omit edit geometry and quality", async () => {
+    for (const model of UNPROFILED_MODELS) {
+      const result = await edit(model, { ratio: "16:9", size: "2K", quality: "high" });
+      expect(result.fields).not.toHaveProperty("size");
+      expect(result.fields).not.toHaveProperty("quality");
+    }
   });
 });

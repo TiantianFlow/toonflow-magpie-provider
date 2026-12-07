@@ -32,7 +32,7 @@ Image edits (a prompt plus one or more reference images) go to `POST /v1/images/
 
 ## Image edit geometry
 
-Magpie OpenDesign edits accept only model-specific aspect-ratio profiles. The connector sends one `size` field containing the requested ratio when supported, or the mapped ratio below. For models without an edit profile, it omits edit geometry and quality. Seedream 5.5 edits are square-only; use Seedream 5.0, Nano Banana 2, or GPT Image 2 for non-square edits. The output ratio can differ from the requested ratio when it is mapped.
+Magpie OpenDesign edits accept only model-specific ratio/tier profiles. The connector sends one `size` field: a standalone supported tier when no ratio is requested, or pixel dimensions that encode the supported ratio/tier pair when a ratio is requested. For models without an edit profile, it omits edit geometry and quality. Seedream 5.5 edits are square-only; use Seedream 5.0, Nano Banana 2, or GPT Image 2 for non-square edits. The output ratio can differ from the requested ratio when it is mapped.
 
 | Model | Edit profiles | Unsupported Toonflow ratios |
 | --- | --- | --- |

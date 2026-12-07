@@ -62,20 +62,17 @@ const MAX_REFERENCE_BYTES = 50 * 1024 * 1024;
 const SIZES = ["1024x1024", "1536x1024", "1024x1536", "1K", "2K", "4K"];
 const RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"];
 
-const EDIT_RATIOS: Record<string, Record<string, string[]>> = {
-  "seedream-5.5": { "1K": ["1:1"], "2K": ["1:1"] },
-  "seedream-5.0": { "2K": ["1:1", "16:9", "9:16", "4:3", "3:4"] },
-  "seedream-5.0-pro": { "1K": ["1:1"], "2K": ["1:1", "16:9", "9:16", "4:3", "3:4"] },
-  "nano-banana-2": { "1K": ["1:1", "16:9", "9:16", "4:3", "3:4"], "2K": ["1:1", "16:9", "9:16", "4:3", "3:4"] },
-  "nano-banana-2-lite": { "1K": ["1:1", "16:9", "9:16", "4:3", "3:4"] },
-  "gpt-image-2": { "1K": ["1:1", "4:3", "3:4"], "2K": ["1:1", "16:9", "9:16", "4:3", "3:4"] }
+const EDIT_PROFILES: Record<string, [string, string][]> = {
+  "seedream-5.5": [["1K", "1:1"], ["2K", "1:1"]],
+  "seedream-5.0": [["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]],
+  "seedream-5.0-pro": [["1K", "1:1"], ["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]],
+  "nano-banana-2": [["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"], ["1K", "1:1"], ["1K", "16:9"], ["1K", "9:16"], ["1K", "4:3"], ["1K", "3:4"]],
+  "nano-banana-2-lite": [["1K", "1:1"], ["1K", "16:9"], ["1K", "9:16"], ["1K", "4:3"], ["1K", "3:4"]],
+  "gpt-image-2": [["2K", "16:9"], ["1K", "1:1"], ["2K", "1:1"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]]
 };
 
-const EDIT_DEFAULT_TIERS: Record<string, string> = {
-  "seedream-5.5": "1K",
-  "seedream-5.0": "2K",
-  "nano-banana-2": "2K",
-  "gpt-image-2": "2K",
+const EDIT_QUALITY_MODELS: Record<string, string[]> = {
+  "gpt-image-2": ["high", "low", "medium"],
 };
 
 function normalizeBaseUrl(raw: unknown): string {
@@ -181,41 +178,62 @@ function editAspect(value: string): number | undefined {
   return width > 0 && height > 0 ? width / height : undefined;
 }
 
-function defaultEditTier(profile: Record<string, string[]>, model: string): string {
-  return EDIT_DEFAULT_TIERS[model] || Object.keys(profile)[0];
-}
-
 function editSize(request: ImageRequest): string | undefined {
-  const profile = EDIT_RATIOS[request.model];
-  if (!profile) return undefined;
+  const profiles = EDIT_PROFILES[request.model];
+  if (!profiles) return undefined;
   const requestedRatio = request.ratio?.trim();
+  const requestedSize = request.size?.trim();
   if (requestedRatio) {
-    const supported = Object.values(profile).flat();
-    if (supported.includes(requestedRatio)) return requestedRatio;
+    const supported = [...new Set(profiles.map(([, ratio]) => ratio))];
+    if (supported.includes(requestedRatio)) {
+      const matchingProfiles = profiles.filter(([, ratio]) => ratio === requestedRatio);
+      const selectedProfile = matchingProfiles.find(([tier]) => tier === requestedSize) ?? matchingProfiles[0];
+      return editDimensions(selectedProfile);
+    }
 
     const requestedAspect = editAspect(requestedRatio);
-    if (requestedAspect === undefined) return defaultEditTier(profile, request.model);
-    const sameOrientation = supported.filter((ratio) => {
-      const aspect = editAspect(ratio);
-      return aspect !== undefined && (aspect < 1) === (requestedAspect < 1);
-    });
-    const candidates = sameOrientation.length ? sameOrientation : supported;
-    let best = candidates[0];
-    let bestDistance = Number.POSITIVE_INFINITY;
-    for (const candidate of candidates) {
-      const aspect = editAspect(candidate)!;
-      const distance = Math.abs(Math.log(requestedAspect) - Math.log(aspect));
-      if (distance < bestDistance) {
-        best = candidate;
-        bestDistance = distance;
+    if (requestedAspect === undefined) return editDimensions(profiles[0]);
+    const mappedRatio = (() => {
+      const sameOrientation = supported.filter((ratio) => {
+        const aspect = editAspect(ratio);
+        return aspect !== undefined && (aspect < 1) === (requestedAspect < 1);
+      });
+      const candidates = sameOrientation.length ? sameOrientation : supported;
+      let best = candidates[0];
+      let bestDistance = Number.POSITIVE_INFINITY;
+      for (const candidate of candidates) {
+        const aspect = editAspect(candidate)!;
+        const distance = Math.abs(Math.log(requestedAspect) - Math.log(aspect));
+        if (distance < bestDistance) {
+          best = candidate;
+          bestDistance = distance;
+        }
       }
-    }
-    return best;
+      return best;
+    })();
+    const matchingProfiles = profiles.filter(([, ratio]) => ratio === mappedRatio);
+    const selectedProfile = matchingProfiles.find(([tier]) => tier === requestedSize) ?? matchingProfiles[0];
+    return editDimensions(selectedProfile);
   }
 
-  const requestedSize = request.size?.trim();
-  if (requestedSize && requestedSize in profile) return requestedSize;
-  return defaultEditTier(profile, request.model);
+  if (requestedSize && profiles.some(([tier]) => tier === requestedSize)) return requestedSize;
+  return editDimensions(profiles[0]);
+}
+
+function editDimensions([tier, ratio]: [string, string]): string {
+  const longest = tier === "1K" ? 1024 : tier === "1.5K" ? 1536 : tier === "2K" ? 2048 : 4096;
+  const match = /^(\d+):(\d+)$/.exec(ratio);
+  if (!match) return tier;
+  const widthRatio = Number(match[1]);
+  const heightRatio = Number(match[2]);
+  if (widthRatio > heightRatio) return `${longest}x${Math.round((longest * heightRatio) / widthRatio)}`;
+  if (heightRatio > widthRatio) return `${Math.round((longest * widthRatio) / heightRatio)}x${longest}`;
+  return `${longest}x${longest}`;
+}
+
+function editQuality(request: ImageRequest): string | undefined {
+  const quality = request.quality?.trim();
+  return quality && EDIT_QUALITY_MODELS[request.model]?.includes(quality) ? quality : undefined;
 }
 
 async function readErrorBody(response: Response, errorMessage: (v: unknown) => string): Promise<string> {
@@ -337,7 +355,8 @@ export default {
         this.signal?.throwIfAborted();
         const fields: [string, string][] = [["model", gatewayModel], ["prompt", prompt], ["n", "1"]];
         if (size) fields.push(["size", size]);
-        if (request.quality && size) fields.push(["quality", request.quality]);
+      const quality = editQuality(request);
+      if (quality) fields.push(["quality", quality]);
         const form = multipartBody(fields, files.map((file): [string, ReferenceFile] => [files.length > 1 ? "image[]" : "image", file]));
         const res = await this.tool.fetch(`${baseUrl}/images/edits`, {
           method: "POST",
