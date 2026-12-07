@@ -32,18 +32,6 @@ type Context = {
   };
 };
 
-const GATEWAY_MODEL: Record<string, string> = {
-  "gpt-image-2": "opendesign-plugin/gpt-image-2",
-  "gpt-image-2.6-flare": "opendesign-plugin/gpt-image-2.6-flare",
-  "gpt-image-2.6-sunburst": "opendesign-plugin/gpt-image-2.6-sunburst",
-  "nano-banana-2": "opendesign-plugin/nano-banana-2",
-  "nano-banana-2-lite": "opendesign-plugin/nano-banana-2-lite",
-  "seedream-5.5": "opendesign-plugin/seedream-5.5",
-  "seedream-5.0": "opendesign-plugin/seedream-5.0",
-  "seedream-5.0-pro": "opendesign-plugin/seedream-5.0-pro",
-  "seedream-5.0-flash": "opendesign-plugin/seedream-5.0-flash",
-};
-
 // Reference-image limits of the OpenDesign edit endpoint (plugin 0.1.21). No model accepts a mask.
 const MAX_REFERENCES: Record<string, number> = {
   "gpt-image-2": 5,
@@ -58,9 +46,6 @@ const MAX_REFERENCES: Record<string, number> = {
 };
 const REFERENCE_MIMES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const MAX_REFERENCE_BYTES = 50 * 1024 * 1024;
-
-const SIZES = ["1024x1024", "1536x1024", "1024x1536", "1K", "2K", "4K"];
-const RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"];
 
 const EDIT_PROFILES: Record<string, [string, string][]> = {
   "seedream-5.5": [["1K", "1:1"], ["2K", "1:1"]],
@@ -99,6 +84,10 @@ function normalizeApiKey(raw: unknown): string {
   const value = typeof raw === "string" ? raw.trim().replace(/^Bearer\s+/i, "").trim() : "";
   if (!value) throw new Error("请先填写 Magpie API Key");
   return value;
+}
+
+function gatewayModel(model: string): string {
+  return model.includes("/") ? model : `opendesign-plugin/${model}`;
 }
 
 function toDataUrl(input: MediaInput): string {
@@ -273,9 +262,9 @@ async function readAssets(ctx: Context, res: Response): Promise<MediaAsset[]> {
 export default {
   id: "magpieImage",
   label: "magpie-image",
-  version: "1.1.1",
+  version: "1.2.0",
   readme:
-    "通过 Magpie OpenAI 兼容图片接口调用 OpenDesign 的 GPT Image 2.0、Nano Banana 2、Seedream 5.5、Seedream 5.0：文生图走 POST /v1/images/generations，带参考图时走 POST /v1/images/edits（multipart；需要 Magpie 的 OpenDesign 插件 0.1.21 及以上）。参考图上限：Seedream 5.5 为 1 张，其余 5 张；不支持蒙版。",
+    "通过 Magpie OpenAI 兼容图片接口调用 OpenDesign 图片模型：文生图走 POST /v1/images/generations，带参考图时走 POST /v1/images/edits（multipart）。不支持蒙版。",
   rules: [
     {
       type: "input",
@@ -300,24 +289,8 @@ export default {
       label: "Seedream 5.5",
       type: "image",
       mode: ["text", "singleImage"],
-      imageSizes: ["2K", "4K"],
-      imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"],
-    },
-    {
-      id: "nano-banana-2",
-      label: "Nano Banana 2",
-      type: "image",
-      mode: ["text", "singleImage", "multiReference"],
       imageSizes: ["1K", "2K"],
-      imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"],
-    },
-    {
-      id: "gpt-image-2",
-      label: "GPT Image 2.0",
-      type: "image",
-      mode: ["text", "singleImage", "multiReference"],
-      imageSizes: ["1024x1024", "1536x1024", "1024x1536", "1K", "2K", "4K"],
-      imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"],
+      imageRatios: ["1:1"],
     },
     {
       id: "seedream-5.0",
@@ -325,7 +298,63 @@ export default {
       type: "image",
       mode: ["text", "singleImage", "multiReference"],
       imageSizes: ["1K", "2K"],
-      imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"],
+      imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4"],
+    },
+    {
+      id: "seedream-5.0-pro",
+      label: "Seedream 5.0 Pro",
+      type: "image",
+      mode: ["text", "singleImage", "multiReference"],
+      imageSizes: ["1K", "2K"],
+      imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4"],
+    },
+    {
+      id: "seedream-5.0-flash",
+      label: "Seedream 5.0 Flash",
+      type: "image",
+      mode: ["text", "singleImage", "multiReference"],
+      imageSizes: ["1K", "1.5K", "2K"],
+      imageRatios: [],
+    },
+    {
+      id: "nano-banana-2",
+      label: "Nano Banana 2",
+      type: "image",
+      mode: ["text", "singleImage", "multiReference"],
+      imageSizes: ["1K", "2K"],
+      imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4"],
+    },
+    {
+      id: "nano-banana-2-lite",
+      label: "Nano Banana 2 Lite",
+      type: "image",
+      mode: ["text", "singleImage", "multiReference"],
+      imageSizes: ["1K"],
+      imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4"],
+    },
+    {
+      id: "gpt-image-2",
+      label: "GPT Image 2.0",
+      type: "image",
+      mode: ["text", "singleImage", "multiReference"],
+      imageSizes: ["1K", "2K"],
+      imageRatios: ["1:1", "4:3", "3:4", "16:9", "9:16"],
+    },
+    {
+      id: "gpt-image-2.6-flare",
+      label: "GPT Image 2.6 Flare",
+      type: "image",
+      mode: ["text", "singleImage", "multiReference"],
+      imageSizes: ["1K"],
+      imageRatios: [],
+    },
+    {
+      id: "gpt-image-2.6-sunburst",
+      label: "GPT Image 2.6 Sunburst",
+      type: "image",
+      mode: ["text", "singleImage", "multiReference"],
+      imageSizes: ["1K"],
+      imageRatios: [],
     },
   ],
 
@@ -334,8 +363,7 @@ export default {
     const baseUrl = normalizeBaseUrl(this.config.apiUrl);
     const apiKey = normalizeApiKey(this.config.apiKey);
 
-    const gatewayModel = GATEWAY_MODEL[request.model];
-    if (!gatewayModel) throw new Error(`不支持的模型：${request.model}`);
+    const gateway = gatewayModel(request.model);
 
     const prompt = typeof request.prompt === "string" ? request.prompt.trim() : "";
     if (!prompt) throw new Error("请输入图片生成提示词");
@@ -355,10 +383,10 @@ export default {
       // An edit returns one image per request, so n > 1 means n requests.
       for (let k = 0; k < n; k++) {
         this.signal?.throwIfAborted();
-        const fields: [string, string][] = [["model", gatewayModel], ["prompt", prompt], ["n", "1"]];
+        const fields: [string, string][] = [["model", gateway], ["prompt", prompt], ["n", "1"]];
         if (size) fields.push(["size", size]);
-      const quality = editQuality(request);
-      if (quality) fields.push(["quality", quality]);
+        const quality = editQuality(request);
+        if (quality) fields.push(["quality", quality]);
         const form = multipartBody(fields, files.map((file): [string, ReferenceFile] => [files.length > 1 ? "image[]" : "image", file]));
         const res = await this.tool.fetch(`${baseUrl}/images/edits`, {
           method: "POST",
@@ -376,7 +404,7 @@ export default {
       return assets;
     }
 
-    const body: Record<string, unknown> = { model: gatewayModel, prompt, n };
+    const body: Record<string, unknown> = { model: gateway, prompt, n };
     if (request.size) body.size = request.size;
     if (request.ratio) body.ratio = request.ratio;
     if (request.quality) body.quality = request.quality;

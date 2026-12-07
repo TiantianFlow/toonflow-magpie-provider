@@ -21,26 +21,35 @@ const EDIT_QUALITY_MODELS = {
   "gpt-image-2.6-sunburst": ["high", "low", "medium"],
 };
 
-type CapturedRequest = { fields: Record<string, string>; fieldNames: string[] };
+type CapturedRequest = { fields: Record<string, string>; fieldNames: string[]; fileNames: string[]; body?: unknown };
 
 function context(captured: CapturedRequest[]) {
   return {
     config: { apiUrl: "http://127.0.0.1:3425/v1", apiKey: "test-key" },
     tool: {
       async fetch(_url: string, init?: RequestInit) {
-        const body = new TextDecoder().decode(init?.body as Uint8Array);
+        const rawBody = init?.body;
+        const body = new TextDecoder().decode(typeof rawBody === "string" ? new TextEncoder().encode(rawBody) : rawBody as Uint8Array);
         const boundary = /boundary=([^;]+)/.exec(String(init?.headers?.["Content-Type"]))?.[1] ?? "";
         const parts = body.split(`--${boundary}`).slice(1, -1);
         const fields: Record<string, string> = {};
         const fieldNames: string[] = [];
+        const fileNames: string[] = [];
         for (const part of parts) {
-          const match = /Content-Disposition: form-data; name="([^"]+)"\r\n\r\n([\s\S]*)\r\n$/.exec(part);
+          const match = /Content-Disposition: form-data; name="([^"]+)"(?:; filename="[^"]+")?\r\n(?:Content-Type: [^\r\n]+\r\n)?\r\n([\s\S]*)\r\n$/.exec(part);
           if (match && !match[1].startsWith("image")) {
             fields[match[1]] = match[2];
             fieldNames.push(match[1]);
+          } else if (match) {
+            fileNames.push(match[1]);
           }
         }
-        captured.push({ fields, fieldNames });
+        const contentType = String(init?.headers?.["Content-Type"] ?? "");
+        if (contentType.startsWith("application/json")) {
+          captured.push({ fields, fieldNames, fileNames, body: JSON.parse(body) });
+        } else {
+          captured.push({ fields, fieldNames, fileNames });
+        }
         return Response.json({ data: [{ b64_json: Buffer.from("test-image").toString("base64") }] });
       },
       errorMessage(value: unknown) {
@@ -75,6 +84,20 @@ function expectedSize(model: string, requestedRatio: string): string {
 }
 
 describe("Magpie image edit geometry", () => {
+  test("ships the complete image model catalogue", () => {
+    expect(provider.models.map((model) => model.id)).toEqual([
+      "seedream-5.5",
+      "seedream-5.0",
+      "seedream-5.0-pro",
+      "seedream-5.0-flash",
+      "nano-banana-2",
+      "nano-banana-2-lite",
+      "gpt-image-2",
+      "gpt-image-2.6-flare",
+      "gpt-image-2.6-sunburst",
+    ]);
+  });
+
   test("maps every Toonflow ratio to a profile-bearing model pair", async () => {
     for (const model of PROFILED_MODELS) {
       for (const ratio of TOONFLOW_RATIOS) {
@@ -83,6 +106,19 @@ describe("Magpie image edit geometry", () => {
         expect(result.fieldNames.filter((name) => name === "size" || name === "editRatio")).toHaveLength(1);
       }
     }
+  });
+
+  test("generates images through the generations endpoint", async () => {
+    const captured: CapturedRequest[] = [];
+    await provider.generateImage.call(context(captured), {
+      model: "gateway/unknown-model",
+      prompt: "make a picture",
+      n: 2,
+      size: "1K",
+      ratio: "1:1",
+    });
+    expect(captured).toHaveLength(1);
+    expect(captured[0].body).toMatchObject({ model: "gateway/unknown-model", prompt: "make a picture", n: 2, size: "1K", ratio: "1:1" });
   });
 
   test("uses documented mappings", async () => {
@@ -140,6 +176,17 @@ describe("Magpie image edit geometry", () => {
     }
     const profiled = await edit("gpt-image-2", { ratio: "3:2", size: "2K", quality: "high" });
     expect(profiled.fields).toEqual({ model: "opendesign-plugin/gpt-image-2", prompt: "edit this image", n: "1", size: "2048x1536", quality: "high" });
+  });
+
+  test("uses single and multi-reference multipart shapes", async () => {
+    const reference = { type: "binary", data: new Uint8Array([1, 2, 3]), mimeType: "image/png" };
+    const single = await edit("seedream-5.0", { images: [reference], ratio: "16:9" });
+    expect(single.fileNames).toEqual(["image"]);
+    expect(single.fieldNames.filter((name) => name === "size")).toHaveLength(1);
+    const multi = await edit("nano-banana-2", { images: [reference, reference] });
+    expect(multi.fileNames).toEqual(["image[]", "image[]"]);
+    expect(multi.fields.n).toBe("1");
+    await expect(edit("gateway/unknown-model", { images: [reference, reference] })).rejects.toThrow("最多支持 1 张参考图");
   });
 
   test("unprofiled models omit geometry and use supported quality only", async () => {
