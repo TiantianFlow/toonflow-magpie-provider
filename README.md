@@ -66,6 +66,8 @@ Text-only requests call `/images/generations` and may include `n`, `size`, `rati
 
 An edit is a prompt plus reference images. It calls `/images/edits` as multipart with `image` for one reference or repeated `image[]` fields for several. Reference images must be PNG, JPEG, or WebP and at most 50 MiB. Masks are not supported.
 
+Text-only requests forward `size` and `ratio` to OpenDesign unchanged. In live checks, Seedream 5.0 text-to-image needs a size tier of `2K` (a request with no size or `1K` returned HTTP 400), and the OpenDesign text endpoint did not honor `ratio` for Seedream 5.0 or Nano Banana 2 (outputs came back square or at the model's default shape). Seedream 5.5, Nano Banana 2, and GPT Image 2 generated with no size. Reference edits are not affected: the adapter resolves their geometry itself, as described below.
+
 ### Edit geometry
 
 OpenDesign edit profiles are `ratio@tier` pairs. A supplied `auto` ratio omits geometry. For known profile-bearing short or `opendesign-plugin/` ids, the adapter sends one `size` field: a supported tier alone when no ratio is supplied, or pixel dimensions encoding a valid ratio/tier pair when a ratio is supplied. Unknown model ids use conservative defaults and omit geometry. It never sends both a tier and a ratio and never crops a reference.
