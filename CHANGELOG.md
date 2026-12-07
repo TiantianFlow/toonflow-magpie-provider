@@ -6,11 +6,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
-- Add a mixed MiniMax H3 reference mode for 1–9 binary/base64 images and 1–3 binary/base64 MP4/MOV videos, mapped to explicit `reference_image` and `reference_video` roles.
+- Add a mixed MiniMax H3 reference mode for 0–9 binary/base64 images and 0–3 binary/base64 MP4/MOV videos with at least one item, mapped to explicit `reference_image` and `reference_video` roles.
 
 ### Fixed
 
-- Keep MiniMax H3 image-only references on their existing `reference_images` route, while rejecting audio and non-H3 reference videos before fetch.
+- Keep MiniMax H3 image-only references on their existing `reference_images` route, reject any supplied video in that mode, validate the actual MIME of base64 video data URIs, and accept the mixed-reference count envelope Toonflow's upper-bound matcher offers.
 
 ## 1.4.0 - 2026-12-07
 

@@ -169,11 +169,23 @@ function toDataUrl(input: MediaInput, fallbackMime = "image/png"): string {
 }
 
 function toVideoDataUrl(input: MediaInput): string {
-  const mime = input.mimeType?.split(";")[0]?.trim().toLowerCase();
-  if (mime !== "video/mp4" && mime !== "video/quicktime") {
+  const declared = input.mimeType?.split(";")[0]?.trim().toLowerCase();
+  if (input.type === "base64" && input.data.startsWith("data:")) {
+    const match = /^data:([^;,]+);base64,(?:[A-Za-z0-9+/]+={0,2})?$/.exec(input.data);
+    if (!match) throw new Error("MiniMax H3 参考视频必须是 base64 的 MP4 或 MOV 数据");
+    const actual = match[1]?.trim().toLowerCase();
+    if (!actual || (actual !== "video/mp4" && actual !== "video/quicktime")) {
+      throw new Error("MiniMax H3 参考视频必须是 MP4 或 MOV");
+    }
+    if (declared && declared !== actual) {
+      throw new Error("MiniMax H3 参考视频的 MIME 类型与声明的类型不一致");
+    }
+    return input.data;
+  }
+  if (declared !== "video/mp4" && declared !== "video/quicktime") {
     throw new Error("MiniMax H3 参考视频必须是 MP4 或 MOV");
   }
-  return toDataUrl(input, mime);
+  return toDataUrl(input, declared);
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -434,21 +446,23 @@ export default {
       const body: Record<string, unknown> = { model: spec.destination, prompt, seconds, resolution };
       if (isReferenceMode(mode, spec)) {
         if (request.firstFrame || request.lastFrame) throw new Error("MiniMax H3 参考视频不支持首帧或尾帧图片");
-        if (stills.length < 1 || stills.length > spec.images) {
-          throw new Error(`MiniMax H3 需要提交 1 到 ${spec.images} 张参考图片`);
-        }
         const videos = request.videos ?? [];
-        body.ratio = validateRatio(spec, request.ratio) ?? "adaptive";
         if (Array.isArray(mode) && mode.includes(`videoReference:${spec.videos}`)) {
-          if (videos.length < 1 || videos.length > spec.videos) {
-            throw new Error(`MiniMax H3 需要提交 1 到 ${spec.videos} 个参考视频`);
+          if (stills.length > spec.images || videos.length > spec.videos || (stills.length === 0 && videos.length === 0)) {
+            throw new Error(`MiniMax H3 mixed references accept up to ${spec.images} images and ${spec.videos} videos`);
           }
+          body.ratio = validateRatio(spec, request.ratio) ?? "adaptive";
           body.content = [
             { type: "text", text: prompt },
             ...stills.map((image) => ({ type: "image_url", image_url: { url: toDataUrl(image) }, role: "reference_image" })),
             ...videos.map((video) => ({ type: "video_url", video_url: { url: toVideoDataUrl(video) }, role: "reference_video" })),
           ];
         } else {
+          if (videos.length > 0) throw new Error("MiniMax H3 image-only references cannot include videos");
+          if (stills.length < 1 || stills.length > spec.images) {
+            throw new Error(`MiniMax H3 需要提交 1 到 ${spec.images} 张参考图片`);
+          }
+          body.ratio = validateRatio(spec, request.ratio) ?? "adaptive";
           body.reference_images = stills.map(toDataUrl);
         }
       } else if (mode === "text") {

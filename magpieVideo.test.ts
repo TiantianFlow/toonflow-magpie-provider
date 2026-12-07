@@ -38,6 +38,10 @@ const reference = { type: "binary", data: new Uint8Array([1, 2, 3]), mimeType: "
 const videoReference = { type: "binary", data: new Uint8Array([7, 8, 9]), mimeType: "video/mp4" };
 const mixedReferenceMode = ["imageReference:9", "videoReference:3"];
 
+function base64Video(data: string, mimeType?: string) {
+  return mimeType ? { type: "base64" as const, data, mimeType } : { type: "base64" as const, data };
+}
+
 describe("Magpie video provider", () => {
   test("ships the complete routable video model catalogue", () => {
     expect(provider.models.map((model) => model.id)).toEqual([
@@ -215,6 +219,49 @@ describe("fixed Cephalon H3 routing", () => {
     expect(result[0]).toMatchObject({ mediaType: "video", type: "binary", mimeType: "video/mp4" });
   });
 
+  test("accepts every reference-count shape Toonflow offers in mixed mode", async () => {
+    const counts: Array<[number, number]> = [
+      [1, 1], [2, 0], [0, 1], [9, 3], [10, 1], [1, 4],
+    ];
+    for (const [imageCount, videoCount] of counts) {
+      const captured: CapturedCall[] = [];
+      const request = {
+        model: "minimax-h3" as const,
+        prompt: "p",
+        mode: mixedReferenceMode,
+        resolution: "768P" as const,
+        images: Array.from({ length: imageCount }, () => reference),
+        videos: Array.from({ length: videoCount }, () => videoReference),
+      };
+      if (imageCount > 9 || videoCount > 3 || (imageCount === 0 && videoCount === 0)) {
+        await expect(provider.generateVideo.call(context(captured), request)).rejects.toThrow();
+        expect(captured).toHaveLength(0);
+      } else {
+        await provider.generateVideo.call(context(captured), request);
+        expect(captured[0].method).toBe("POST");
+ expect(captured).toHaveLength(3);
+      }
+    }
+  });
+
+  test("validates H3 video MIME from the actual base64 data URI", async () => {
+    const captured: CapturedCall[] = [];
+    const inputs = [
+      { ...videoReference },
+      base64Video("BAUG", "video/mp4"),
+      base64Video("data:video/mp4;base64,BAUG"),
+      base64Video("data:video/mp4;base64,BAUG", "video/mp4"),
+      base64Video("data:video/quicktime;base64,BAUG", "video/quicktime"),
+    ];
+    for (const video of inputs) {
+      await provider.generateVideo.call(context(captured), {
+        model: "minimax-h3", prompt: "p", mode: mixedReferenceMode, resolution: "768P",
+        images: [reference], videos: [video],
+      });
+        expect(captured.filter((entry) => entry.method === "POST").at(-1)).toBeDefined();
+    }
+  });
+
   test("accepts every advertised H3 resolution and concrete text ratio", async () => {
     const captured: CapturedCall[] = [];
     for (const resolution of ["768P", "2K"] as const) {
@@ -244,14 +291,19 @@ describe("fixed Cephalon H3 routing", () => {
     const invalid = [
       { images: [reference] },
       { mode: "imageReference:9", images: [reference] },
+      { mode: ["imageReference:9"], images: [reference], videos: [videoReference] },
+      { mode: ["imageReference:9"], images: [], videos: [videoReference] },
       { mode: ["imageReference:8", "videoReference:3"], images: [reference] },
-      { mode: mixedReferenceMode, images: [], videos: [videoReference] },
+      { mode: mixedReferenceMode, images: [], videos: [] },
       { mode: mixedReferenceMode, images: tenImages, videos: [videoReference] },
       { mode: mixedReferenceMode, images: nineImages, videos: fourVideos },
       { mode: mixedReferenceMode, images: [{ type: "url", url: "https://example.com/a.png" }], videos: [videoReference] },
-      { mode: mixedReferenceMode, images: [reference], videos: [] },
       { mode: mixedReferenceMode, images: [reference], videos: [{ type: "url", url: "https://example.com/a.mp4" }] },
       { mode: mixedReferenceMode, images: [reference], videos: [{ ...videoReference, mimeType: "video/webm" }] },
+      { mode: mixedReferenceMode, images: [reference], videos: [base64Video("data:video/webm;base64,AQID", "video/mp4")] },
+      { mode: mixedReferenceMode, images: [reference], videos: [base64Video("data:video/mp4;base64,AQID", "video/quicktime")] },
+      { mode: mixedReferenceMode, images: [reference], videos: [base64Video("data:video/mp4,AQID", "video/mp4")] },
+      { mode: mixedReferenceMode, images: [reference], videos: [base64Video("AQID")] },
       { mode: mixedReferenceMode, images: [reference], videos: [videoReference], firstFrame: reference },
       { mode: mixedReferenceMode, images: [reference], videos: [videoReference], lastFrame: reference },
       { mode: mixedReferenceMode, images: [reference], videos: [videoReference], audios: [reference] },

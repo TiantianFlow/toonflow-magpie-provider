@@ -128,7 +128,7 @@ A first frame is passed as `input_reference`; MAGI-2 and MiniMax H3 can also use
 
 **MAGI-2.** `singleImage` and `["imageReference:5"]` send the stills as reference images; `startEndRequired` sends the first and last frame.
 
-**MiniMax H3.** Text sends `seconds` (never `duration`) and a concrete ratio, never `adaptive`. First/last-frame requests force `adaptive` and reject identical first/last bytes. Image-only references send `reference_images` in input order. The mixed image/video reference mode sends `content` with explicit `reference_image` and `reference_video` roles, accepts 1–9 images and 1–3 videos, and cannot be mixed with frames. Reference videos must be base64 or binary MP4/MOV; audio is still refused because Toonflow cannot supply the audio duration this connector requires.
+**MiniMax H3.** Text sends `seconds` (never `duration`) and a concrete ratio, never `adaptive`. First/last-frame requests force `adaptive` and reject identical first/last bytes. The image-only reference mode sends `reference_images` in input order and does not accept videos. Toonflow's mixed reference mode checks upper bounds only, so the connector accepts the full 0–9 image × 0–3 video envelope with at least one item. It sends `content` with explicit `reference_image` and `reference_video` roles and cannot be mixed with frames. Reference videos must be base64 or binary MP4/MOV; when a base64 video uses a `data:` URI, its actual MIME must also be MP4/MOV and must agree with any declared `mimeType`. Audio is still refused because Toonflow cannot supply the audio duration this connector requires.
 
 **Cephalon Seedance reference rows.** The two extra picker rows accept only `["imageReference:9"]` and 1–9 binary/base64 images. They never accept first/last frames, videos, audio, or arbitrary `other` fields. They send `seconds`, `reference_images`, and the exact uppercase Cephalon resolution.
 
@@ -139,7 +139,7 @@ These providers can use images as references but not videos or audio. Open Desig
 What the current connector offers:
 
 - **MAGI-2:** up to 5 image references (`imageReference:5`), or a first and last frame (`startEndRequired`). Use it for "these characters/frames" prompts. It does not follow the motion of a source video.
-- **MiniMax H3:** text, first/last frame, up to 9 image references (`imageReference:9`), or 1–9 images plus 1–3 videos in the mixed reference mode. Live Toonflow validation passed for one image reference at 768P and four seconds.
+- **MiniMax H3:** text, first/last frame, up to 9 image references (`imageReference:9`), or the full Toonflow mixed-reference envelope of 0–9 images plus 0–3 videos with at least one item. Live Toonflow validation passed for one image reference at 768P and four seconds.
 - **Seedance 2.0/2.5 (Reference):** up to 9 image references (`imageReference:9`). Live Toonflow validation passed for one image reference at 720P, four seconds, and 16:9.
 - **Seedance 2.x and Wan 2.7:** one first-frame image (the `singleImage` mode), plus text.
 - **Video-to-video or reference-video generation outside H3:** pick a model from another Toonflow provider that declares `videoReference` modes, or connect an upstream that accepts reference videos (for example a Volcengine Ark key behind Magpie for Seedance). Other routes in this repository do not add that capability.
