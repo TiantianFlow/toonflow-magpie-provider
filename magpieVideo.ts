@@ -34,6 +34,8 @@ type Context = {
 };
 
 type VideoSpec = {
+  kind: "plain" | "h3" | "reference";
+  destination: string;
   min: number;
   max: number;
   resolutions: string[];
@@ -43,7 +45,39 @@ type VideoSpec = {
 };
 
 const VIDEO_MODELS: Record<string, VideoSpec> = {
+  "minimax-h3": {
+    kind: "h3",
+    destination: "cephalon-plugin/minimax-h3",
+    min: 4,
+    max: 15,
+    resolutions: ["768P", "2K"],
+    ratios: ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
+    images: 9,
+    lastFrame: true,
+  },
+  "seedance-2.0-ref": {
+    kind: "reference",
+    destination: "cephalon-plugin/seedance-2.0",
+    min: 4,
+    max: 15,
+    resolutions: ["720P", "1080P", "4K"],
+    ratios: ["adaptive", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+    images: 9,
+    lastFrame: false,
+  },
+  "seedance-2.5-ref": {
+    kind: "reference",
+    destination: "cephalon-plugin/seedance-2.5",
+    min: 4,
+    max: 30,
+    resolutions: ["720P", "1080P"],
+    ratios: ["adaptive", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+    images: 9,
+    lastFrame: false,
+  },
   "doubao-seedance-2-5-260628": {
+    kind: "plain",
+    destination: "opendesign-plugin/doubao-seedance-2-5-260628",
     min: 4,
     max: 30,
     resolutions: ["480p", "720p", "1080p"],
@@ -52,6 +86,8 @@ const VIDEO_MODELS: Record<string, VideoSpec> = {
     lastFrame: false,
   },
   "doubao-seedance-2-5-flash-261115": {
+    kind: "plain",
+    destination: "opendesign-plugin/doubao-seedance-2-5-flash-261115",
     min: 4,
     max: 30,
     resolutions: ["480p", "720p"],
@@ -60,6 +96,8 @@ const VIDEO_MODELS: Record<string, VideoSpec> = {
     lastFrame: false,
   },
   "doubao-seedance-2-0-260128": {
+    kind: "plain",
+    destination: "opendesign-plugin/doubao-seedance-2-0-260128",
     min: 4,
     max: 30,
     resolutions: ["480p", "720p", "1080p", "4k"],
@@ -68,6 +106,8 @@ const VIDEO_MODELS: Record<string, VideoSpec> = {
     lastFrame: false,
   },
   "wan-2.7": {
+    kind: "plain",
+    destination: "opendesign-plugin/wan-2.7",
     min: 2,
     max: 15,
     resolutions: ["720p", "1080p"],
@@ -76,6 +116,8 @@ const VIDEO_MODELS: Record<string, VideoSpec> = {
     lastFrame: false,
   },
   "magi-2": {
+    kind: "plain",
+    destination: "opendesign-plugin/magi-2",
     min: 4,
     max: 5,
     resolutions: ["1080p"],
@@ -140,6 +182,35 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
     }, ms);
     signal?.addEventListener("abort", onAbort, { once: true });
   });
+}
+
+function validateDuration(spec: VideoSpec, duration: unknown): number {
+  const seconds = duration === undefined ? Math.min(5, spec.max) : duration;
+  if (!Number.isInteger(seconds) || seconds < spec.min || seconds > spec.max) {
+    throw new Error(`视频时长须为 ${spec.min} 到 ${spec.max} 秒整数`);
+  }
+  return seconds;
+}
+
+function validateResolution(spec: VideoSpec, resolution: unknown): string {
+  const value = resolution === undefined ? spec.resolutions[0] : resolution;
+  if (typeof value !== "string" || !spec.resolutions.includes(value)) {
+    throw new Error(`视频分辨率须为 ${spec.resolutions.join("、")}`);
+  }
+  return value;
+}
+
+function validateRatio(spec: VideoSpec, ratio: unknown, allowed?: string[]): string | undefined {
+  if (ratio === undefined) return undefined;
+  const values = allowed ?? spec.ratios;
+  if (typeof ratio !== "string" || !values.includes(ratio)) {
+    throw new Error(`视频不支持的画面比例：${String(ratio)}`);
+  }
+  return ratio;
+}
+
+function isReferenceMode(mode: unknown, max: number): boolean {
+  return Array.isArray(mode) && mode.length === 1 && mode[0] === `imageReference:${max}`;
 }
 
 async function readErrorBody(response: Response, errorMessage: (v: unknown) => string): Promise<string> {
@@ -215,8 +286,8 @@ async function pollAndDownload(ctx: Context, baseUrl: string, apiKey: string, vi
 export default {
   id: "magpieVideo",
   label: "magpie-video",
-  version: "1.3.0",
-  readme: "通过 Magpie OpenAI 兼容视频接口生成 OpenDesign 视频。支持提交、轮询、下载和任务恢复。",
+  version: "1.4.0",
+  readme: "通过 Magpie OpenAI 兼容视频接口生成固定路由的视频。支持提交、轮询、下载和任务恢复。",
   rules: [
     {
       type: "input",
@@ -236,6 +307,27 @@ export default {
     },
   ],
   models: [
+    {
+      id: "minimax-h3",
+      label: "MiniMax H3",
+      type: "video",
+      mode: ["text", "singleImage", "startEndRequired", ["imageReference:9"]],
+      durationResolutionMap: [{ duration: [4, 15], resolution: ["768P", "2K"], ratio: ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] }],
+    },
+    {
+      id: "seedance-2.0-ref",
+      label: "Seedance 2.0 (Reference)",
+      type: "video",
+      mode: [["imageReference:9"]],
+      durationResolutionMap: [{ duration: [4, 15], resolution: ["720P", "1080P", "4K"], ratio: ["adaptive", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] }],
+    },
+    {
+      id: "seedance-2.5-ref",
+      label: "Seedance 2.5 (Reference)",
+      type: "video",
+      mode: [["imageReference:9"]],
+      durationResolutionMap: [{ duration: [4, 30], resolution: ["720P", "1080P"], ratio: ["adaptive", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] }],
+    },
     {
       id: "doubao-seedance-2-5-260628",
       label: "Seedance 2.5",
@@ -279,49 +371,149 @@ export default {
     const baseUrl = normalizeBaseUrl(this.config.apiUrl);
     const apiKey = normalizeApiKey(this.config.apiKey);
     const spec = VIDEO_MODELS[request.model];
+    if (!spec) throw new Error(`不支持的视频模型：${request.model}`);
+    if (!spec) throw new Error(`不支持的视频模型：${request.model}`);
     const prompt = typeof request.prompt === "string" ? request.prompt.trim() : "";
     if (!prompt) throw new Error("请输入视频生成提示词");
     if (request.videos?.length || request.audios?.length) throw new Error("视频生成不支持参考视频或参考音频");
+    if (Object.keys(request.other ?? {}).length > 0) throw new Error("不支持额外的厂商专属参数");
     if (request.generateAudio === false && request.model === "magi-2") {
       throw new Error("MAGI-2 始终生成原生同步音频，不支持关闭 generateAudio");
     }
-    if (Object.keys(request.other ?? {}).length > 0) throw new Error("不支持额外的厂商专属参数");
 
-    const body: Record<string, unknown> = { model: request.model, prompt };
+    if (spec.kind === "reference") {
+      if (!isReferenceMode(request.mode, spec.images)) {
+        throw new Error(`${request.model} 只支持 ["imageReference:${spec.images}"]`);
+      }
+      if (request.firstFrame || request.lastFrame) throw new Error("参考视频模型不支持首帧或尾帧图片");
+      if (request.generateAudio !== undefined) throw new Error("参考视频模型不支持 generateAudio");
+      const references = request.images ?? [];
+      if (references.length < 1 || references.length > spec.images) {
+        throw new Error(`${request.model} 需要提交 1 到 ${spec.images} 张参考图片`);
+      }
+      const body: Record<string, unknown> = {
+        model: spec.destination,
+        prompt,
+        seconds: validateDuration(spec, request.duration),
+        resolution: validateResolution(spec, request.resolution),
+      };
+      const ratio = validateRatio(spec, request.ratio);
+      if (ratio) body.ratio = ratio;
+      body.reference_images = references.map(toDataUrl);
+      const submitRes = await this.tool.fetch(`${baseUrl}/videos`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!submitRes.ok) throw new Error(`视频提交失败（HTTP ${submitRes.status}）：${await readErrorBody(submitRes, this.tool.errorMessage)}`);
+      const created = (await submitRes.json()) as { id?: unknown };
+      const videoId = typeof created?.id === "string" ? created.id.trim() : "";
+      if (!videoId) throw new Error("Magpie 视频接口未返回任务 ID");
+      await this.saveTaskData?.({ videoId, apiUrl: baseUrl });
+      return pollAndDownload(this, baseUrl, apiKey, videoId);
+    }
+
+    if (spec.kind === "h3") {
+      if (request.generateAudio !== undefined) throw new Error("MiniMax H3 不支持 generateAudio");
+      const seconds = validateDuration(spec, request.duration);
+      const resolution = validateResolution(spec, request.resolution);
+      const stills = request.images ?? [];
+      const mode = request.mode ?? "text";
+      const body: Record<string, unknown> = { model: spec.destination, prompt, seconds, resolution };
+      if (isReferenceMode(mode, spec.images)) {
+        if (request.firstFrame || request.lastFrame) throw new Error("MiniMax H3 参考视频不支持首帧或尾帧图片");
+        if (stills.length < 1 || stills.length > spec.images) {
+          throw new Error(`MiniMax H3 需要提交 1 到 ${spec.images} 张参考图片`);
+        }
+        body.ratio = validateRatio(spec, request.ratio) ?? "adaptive";
+        body.reference_images = stills.map(toDataUrl);
+      } else if (mode === "text") {
+        if (stills.length || request.firstFrame || request.lastFrame) throw new Error("MiniMax H3 文生视频不支持参考图片");
+        const ratio = validateRatio(spec, request.ratio, spec.ratios.filter((value) => value !== "adaptive"));
+        body.ratio = ratio ?? "16:9";
+      } else if (mode === "singleImage" || mode === "startEndRequired") {
+        if (mode === "startEndRequired" && stills.length) throw new Error("MiniMax H3 首尾帧请求不支持参考图片");
+        if (mode === "singleImage" && stills.length > 1) throw new Error("MiniMax H3 单帧模式只支持一张图片");
+        const firstFrame = request.firstFrame ?? stills[0];
+        const lastFrame = request.lastFrame;
+        if (mode === "singleImage" && firstFrame && lastFrame) {
+          throw new Error("MiniMax H3 单帧模式只支持一个首帧或尾帧图片");
+        }
+        if (mode === "singleImage" && !firstFrame && !lastFrame) {
+          throw new Error("MiniMax H3 单帧模式需要一张首帧或尾帧图片");
+        }
+        if (mode === "startEndRequired" && (!firstFrame || !lastFrame)) {
+          throw new Error("MiniMax H3 首尾帧模式需要首帧和尾帧图片");
+        }
+        if (firstFrame) body.input_reference = toDataUrl(firstFrame);
+        if (lastFrame) body.last_frame = toDataUrl(lastFrame);
+        if (firstFrame && lastFrame && toDataUrl(firstFrame) === toDataUrl(lastFrame)) {
+          throw new Error("MiniMax H3 首帧和尾帧图片不能相同");
+        }
+        body.ratio = "adaptive";
+      } else {
+        throw new Error(`MiniMax H3 不支持的模式：${JSON.stringify(mode)}`);
+      }
+      const submitRes = await this.tool.fetch(`${baseUrl}/videos`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!submitRes.ok) throw new Error(`视频提交失败（HTTP ${submitRes.status}）：${await readErrorBody(submitRes, this.tool.errorMessage)}`);
+      const created = (await submitRes.json()) as { id?: unknown };
+      const videoId = typeof created?.id === "string" ? created.id.trim() : "";
+      if (!videoId) throw new Error("Magpie 视频接口未返回任务 ID");
+      await this.saveTaskData?.({ videoId, apiUrl: baseUrl });
+      return pollAndDownload(this, baseUrl, apiKey, videoId);
+    }
+
+    const plainMode = request.mode ?? (request.firstFrame || request.lastFrame || request.images?.length ? "singleImage" : "text");
+    const allowedPlainModes = spec.lastFrame
+      ? ["text", "singleImage", "startEndRequired", `imageReference:${spec.images}`]
+      : ["text", "singleImage"];
+    if (!allowedPlainModes.includes(plainMode)) throw new Error(`${request.model} 不支持的模式：${JSON.stringify(plainMode)}`);
+    if (plainMode === "text" && (request.firstFrame || request.lastFrame || request.images?.length)) {
+      throw new Error("文生视频模式不支持参考图片");
+    }
+    if (plainMode === "singleImage" && !request.firstFrame && !request.lastFrame && !request.images?.length) {
+      throw new Error("单图模式需要一张参考图片");
+    }
+
+    const body: Record<string, unknown> = { model: spec.destination, prompt };
     if (request.duration !== undefined) {
-      if (spec && (!Number.isInteger(request.duration) || request.duration < spec.min || request.duration > spec.max)) {
+      if (!Number.isInteger(request.duration) || request.duration < spec.min || request.duration > spec.max) {
         throw new Error(`${request.model} 支持 ${spec.min} 到 ${spec.max} 秒时长`);
       }
       body.duration = request.duration;
     }
     if (request.resolution !== undefined) {
-      if (spec && !spec.resolutions.includes(request.resolution)) {
+      if (!spec.resolutions.includes(request.resolution)) {
         throw new Error(`${request.model} 支持的分辨率：${spec.resolutions.join("、")}`);
       }
       body.resolution = request.resolution;
     }
     const stills = request.images ?? [];
     const totalImages = (request.firstFrame ? 1 : 0) + (request.lastFrame ? 1 : 0) + stills.length;
-    const maxImages = spec?.images ?? 1;
+    const maxImages = spec.images;
     if (totalImages > maxImages) {
-      throw new Error(spec && !spec.lastFrame
+      throw new Error(!spec.lastFrame
         ? `${request.model} 仅支持 1 张首帧图片，收到 ${totalImages} 张`
         : `${request.model} 最多支持 ${maxImages} 张参考图片`);
     }
-    if (spec && !spec.lastFrame && request.lastFrame) throw new Error(`${request.model} 仅支持首帧图片`);
+    if (!spec.lastFrame && request.lastFrame) throw new Error(`${request.model} 仅支持首帧图片`);
     // Toonflow's singleImage mode delivers its one still in images[]; a first-frame-only model takes that still as its first frame.
-    const firstFrame = request.firstFrame ?? (spec && !spec.lastFrame ? stills[0] : undefined);
-    const references = spec && !spec.lastFrame ? [] : stills;
+    const firstFrame = request.firstFrame ?? (!spec.lastFrame ? stills[0] : undefined);
+    const references = !spec.lastFrame ? [] : stills;
 
     if (request.ratio !== undefined) {
-      if (spec && !spec.ratios.includes(request.ratio)) {
+      if (!spec.ratios.includes(request.ratio)) {
         throw new Error(`${request.model} 不支持的画面比例：${request.ratio}`);
       }
       body.ratio = request.ratio;
     }
     // Open Design's first-frame video follows the frame's own aspect ratio, and Seedance refuses a fixed ratio next to a first frame
     // (HTTP 400 invalid_request), so a first-frame-only model sends "adaptive" when the node picked another ratio.
-    if (firstFrame && spec && !spec.lastFrame && body.ratio !== undefined && body.ratio !== "adaptive") {
+    if (firstFrame && !spec.lastFrame && body.ratio !== undefined && body.ratio !== "adaptive") {
       if (spec.ratios.includes("adaptive")) body.ratio = "adaptive";
       else delete body.ratio;
     }

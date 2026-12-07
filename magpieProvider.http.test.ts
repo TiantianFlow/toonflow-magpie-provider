@@ -191,7 +191,7 @@ describe("providers over local HTTP", () => {
       path: "/videos",
       authorization: "Bearer test-key",
       fields: {
-        model: "magi-2",
+        model: "opendesign-plugin/magi-2",
         prompt: "socket video",
         duration: 5,
         resolution: "1080p",

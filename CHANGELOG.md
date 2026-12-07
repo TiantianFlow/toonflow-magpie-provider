@@ -2,6 +2,27 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 1.4.0 - 2026-12-07
+
+### Added
+
+- Add MiniMax H3 for text, first/last-frame, and 1–9 reference-image video generation, with `seconds`, Cephalon resolution casing, concrete text ratios, and an adaptive frame ratio.
+- Add fixed reference-only Seedance 2.0 and 2.5 picker rows for Cephalon, accepting only one to nine binary/base64 images.
+
+### Changed
+
+- Route every video request through a fixed allowlisted model table and reject unknown or raw provider IDs before network submission.
+- Send provider-qualified OpenDesign IDs for existing Seedance, Wan, and MAGI-2 requests.
+
+### Security
+
+- Validate image roles, media types, modes, and provider-specific request shapes before any network call.
+- Preserve no-failover behavior across OpenDesign and Cephalon video providers.
+
+### Documentation
+
+- Document the fixed video routes, safety predicate, capability rows, and OpenDesign Seedance last-frame limitation.
+
 ## 1.3.0 - 2026-12-07
 
 ### Fixed

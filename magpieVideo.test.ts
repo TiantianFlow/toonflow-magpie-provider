@@ -3,7 +3,7 @@ import provider from "./magpieVideo";
 
 type CapturedCall = { url: string; method: string; body?: unknown };
 
-function context(captured: CapturedCall[], saved?: { current: unknown }, statuses: Array<number | "error"> = []) {
+function context(captured: CapturedCall[], saved?: { current: unknown }, statuses: Array<number | "error"> = [], postStatuses: Array<number | "error"> = []) {
   return {
     config: { apiUrl: "http://127.0.0.1:3425/v1", apiKey: "test-key" },
     saveTaskData: async (data: unknown) => {
@@ -13,14 +13,19 @@ function context(captured: CapturedCall[], saved?: { current: unknown }, statuse
       async fetch(url: string, init?: RequestInit) {
         const method = init?.method ?? "GET";
         captured.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-        if (method === "POST") return Response.json({ id: "magi-2::task-1", status: "queued" });
+        if (method === "POST") {
+          const scripted = postStatuses.shift();
+          if (scripted === "error") throw new Error("socket hang up");
+          if (scripted) return new Response("submission rejected", { status: scripted });
+          return Response.json({ id: "a.b::task-1", status: "queued" });
+        }
         if (url.endsWith("/content")) {
           return new Response(Buffer.from("video-bytes"), { headers: { "content-type": "video/mp4" } });
         }
         const scripted = statuses.shift();
         if (scripted === "error") throw new Error("socket hang up");
         if (scripted) return new Response("bad gateway", { status: scripted });
-        return Response.json({ id: "magi-2::task-1", status: "completed", progress: 100 });
+        return Response.json({ id: "a.b::task-1", status: "completed", progress: 100 });
       },
       errorMessage(value: unknown) {
         return String(value);
@@ -34,6 +39,9 @@ const reference = { type: "binary", data: new Uint8Array([1, 2, 3]), mimeType: "
 describe("Magpie video provider", () => {
   test("ships the complete routable video model catalogue", () => {
     expect(provider.models.map((model) => model.id)).toEqual([
+      "minimax-h3",
+      "seedance-2.0-ref",
+      "seedance-2.5-ref",
       "doubao-seedance-2-5-260628",
       "doubao-seedance-2-5-flash-261115",
       "doubao-seedance-2-0-260128",
@@ -59,7 +67,7 @@ describe("Magpie video provider", () => {
     const submit = captured[0];
     expect(submit.method).toBe("POST");
     expect(submit.body).toEqual({
-      model: "magi-2",
+      model: "opendesign-plugin/magi-2",
       prompt: "make a clip",
       duration: 5,
       resolution: "1080p",
@@ -68,10 +76,10 @@ describe("Magpie video provider", () => {
       last_frame: expect.stringMatching(/^data:image\/png;base64,/),
       reference_images: [expect.stringMatching(/^data:image\/png;base64,/), expect.stringMatching(/^data:image\/png;base64,/)],
     });
-    expect(captured[1].url).toBe("http://127.0.0.1:3425/v1/videos/magi-2%3A%3Atask-1");
-    expect(captured[2].url).toBe("http://127.0.0.1:3425/v1/videos/magi-2%3A%3Atask-1/content");
+    expect(captured[1].url).toBe("http://127.0.0.1:3425/v1/videos/a.b%3A%3Atask-1");
+    expect(captured[2].url).toBe("http://127.0.0.1:3425/v1/videos/a.b%3A%3Atask-1/content");
     expect(result[0]).toMatchObject({ mediaType: "video", type: "binary", mimeType: "video/mp4" });
-    expect(saved.current).toEqual({ videoId: "magi-2::task-1", apiUrl: "http://127.0.0.1:3425/v1" });
+    expect(saved.current).toEqual({ videoId: "a.b::task-1", apiUrl: "http://127.0.0.1:3425/v1" });
   });
 
   test("validates known single-frame video models", async () => {
@@ -84,7 +92,7 @@ describe("Magpie video provider", () => {
       resolution: "480p",
       ratio: "adaptive",
     });
-    expect(captured[0].body).toMatchObject({ model: "doubao-seedance-2-5-260628", duration: 4, resolution: "480p", ratio: "adaptive", input_reference: expect.any(String) });
+    expect(captured[0].body).toMatchObject({ model: "opendesign-plugin/doubao-seedance-2-5-260628", duration: 4, resolution: "480p", ratio: "adaptive", input_reference: expect.any(String) });
     expect(result[0].data).toEqual(new Uint8Array(Buffer.from("video-bytes")));
     await expect(provider.generateVideo.call(context(captured), {
       model: "doubao-seedance-2-5-260628",
@@ -93,11 +101,7 @@ describe("Magpie video provider", () => {
     })).rejects.toThrow("仅支持首帧图片");
   });
 
-  test("passes unknown video ids through unchanged and resumes tasks", async () => {
-    const captured: CapturedCall[] = [];
-    await provider.generateVideo.call(context(captured), { model: "account/video-model", prompt: "make a clip", duration: 7 });
-    expect(captured[0].body).toMatchObject({ model: "account/video-model", duration: 7 });
-
+  test("resumes a saved dotted and :: task", async () => {
     const resumeCaptured: CapturedCall[] = [];
     const result = await provider.resumeTask.call(context(resumeCaptured), {
       videoId: "account/video-model::task-9",
@@ -105,6 +109,243 @@ describe("Magpie video provider", () => {
     });
     expect(resumeCaptured[0].url).toContain("/videos/account%2Fvideo-model%3A%3Atask-9");
     expect(result[0].mimeType).toBe("video/mp4");
+  });
+});
+
+describe("fixed Cephalon H3 routing", () => {
+  test("submits text, single frame, and start/end requests without duration or audio", async () => {
+    const text: CapturedCall[] = [];
+    await provider.generateVideo.call(context(text), {
+      model: "minimax-h3", prompt: "p", mode: "text", duration: 4, resolution: "768P", ratio: "21:9",
+    });
+    expect(text[0].body).toEqual({
+      model: "cephalon-plugin/minimax-h3", prompt: "p", seconds: 4, resolution: "768P", ratio: "21:9",
+    });
+
+    const single: CapturedCall[] = [];
+    await provider.generateVideo.call(context(single), {
+      model: "minimax-h3", prompt: "p", mode: "singleImage", duration: 5, resolution: "2K", firstFrame: reference,
+    });
+    expect(single[0].body).toEqual({
+      model: "cephalon-plugin/minimax-h3", prompt: "p", seconds: 5, resolution: "2K", ratio: "adaptive",
+      input_reference: expect.stringMatching(/^data:image\/png;base64,/),
+    });
+
+    const canvasStill: CapturedCall[] = [];
+    await provider.generateVideo.call(context(canvasStill), {
+      model: "minimax-h3", prompt: "p", mode: "singleImage", duration: 5, resolution: "2K", images: [reference],
+    });
+    expect(canvasStill[0].body).toEqual({
+      model: "cephalon-plugin/minimax-h3", prompt: "p", seconds: 5, resolution: "2K", ratio: "adaptive",
+      input_reference: expect.stringMatching(/^data:image\/png;base64,/),
+    });
+
+    const endFrame: CapturedCall[] = [];
+    await provider.generateVideo.call(context(endFrame), {
+      model: "minimax-h3", prompt: "p", mode: "singleImage", resolution: "2K", lastFrame: reference,
+    });
+    expect(endFrame[0].body).toEqual({
+      model: "cephalon-plugin/minimax-h3", prompt: "p", seconds: 5, resolution: "2K", ratio: "adaptive",
+      last_frame: expect.stringMatching(/^data:image\/png;base64,/),
+    });
+
+    const pair: CapturedCall[] = [];
+    const otherReference = { type: "binary", data: new Uint8Array([4, 5, 6]), mimeType: "image/png" };
+    await provider.generateVideo.call(context(pair), {
+      model: "minimax-h3", prompt: "p", mode: "startEndRequired", resolution: "2K", firstFrame: reference, lastFrame: otherReference,
+    });
+    expect(pair[0].body).toEqual({
+      model: "cephalon-plugin/minimax-h3", prompt: "p", seconds: 5, resolution: "2K", ratio: "adaptive",
+      input_reference: expect.stringMatching(/^data:image\/png;base64,/),
+      last_frame: expect.stringMatching(/^data:image\/png;base64,/),
+    });
+  });
+
+  test("submits H3 references in order and encodes dotted and :: IDs", async () => {
+    const one: CapturedCall[] = [];
+    await provider.generateVideo.call(context(one), {
+      model: "minimax-h3", prompt: "p", mode: ["imageReference:9"], resolution: "768P", ratio: "adaptive", images: [reference],
+    });
+    expect(one[0].body).toEqual({
+      model: "cephalon-plugin/minimax-h3", prompt: "p", seconds: 5, resolution: "768P", ratio: "adaptive",
+      reference_images: [expect.stringMatching(/^data:image\/png;base64,/)],
+    });
+
+    const nine = Array.from({ length: 9 }, (_, index) => ({ type: "binary", data: new Uint8Array([index]), mimeType: "image/png" }));
+    const all: CapturedCall[] = [];
+    await provider.generateVideo.call(context(all), {
+      model: "minimax-h3", prompt: "p", mode: ["imageReference:9"], resolution: "2K", images: nine,
+    });
+    const body = all[0].body as { reference_images: string[] };
+    expect(body).toEqual({
+      model: "cephalon-plugin/minimax-h3", prompt: "p", seconds: 5, resolution: "2K", ratio: "adaptive",
+      reference_images: expect.arrayContaining([expect.stringMatching(/^data:image\/png;base64,/)]),
+    });
+    expect(body.reference_images).toHaveLength(9);
+    expect(body.reference_images.map((data) => Buffer.from(data.split(",")[1], "base64"))).toEqual(nine.map((input) => input.data));
+    expect(all[1].url).toBe("http://127.0.0.1:3425/v1/videos/a.b%3A%3Atask-1");
+    expect(all[2].url).toBe("http://127.0.0.1:3425/v1/videos/a.b%3A%3Atask-1/content");
+  });
+
+  test("accepts every advertised H3 resolution and concrete text ratio", async () => {
+    const captured: CapturedCall[] = [];
+    for (const resolution of ["768P", "2K"] as const) {
+      for (const ratio of ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"]) {
+        await provider.generateVideo.call(context(captured), {
+          model: "minimax-h3", prompt: "p", mode: "text", duration: 15, resolution, ratio,
+        });
+        const call = captured.filter((entry) => entry.method === "POST").at(-1);
+        expect(call?.body).toMatchObject({ seconds: 15, resolution, ratio });
+      }
+    }
+    for (const resolution of ["768P", "2K"] as const) {
+      await provider.generateVideo.call(context(captured), {
+        model: "minimax-h3", prompt: "p", mode: ["imageReference:9"], duration: 15, resolution, ratio: "adaptive",
+        images: [reference],
+      });
+      const call = captured.filter((entry) => entry.method === "POST").at(-1);
+      expect(call?.body).toMatchObject({ seconds: 15, resolution, ratio: "adaptive" });
+    }
+    expect(captured.filter((entry) => entry.method === "POST")).toHaveLength(14);
+  });
+
+  test("rejects every invalid H3 shape before fetch", async () => {
+    const invalid = [
+      { images: [reference] },
+      { mode: "imageReference:9", images: [reference] },
+      { mode: ["imageReference:8"], images: [reference] },
+      { mode: ["imageReference:9"], images: [] },
+      { mode: ["imageReference:9"], images: Array.from({ length: 10 }, () => reference) },
+      { mode: ["imageReference:9"], images: [{ type: "url", url: "https://example.com/a.png" }] },
+      { mode: ["imageReference:9"], images: [reference], firstFrame: reference },
+      { mode: ["imageReference:9"], images: [reference], lastFrame: reference },
+      { mode: ["imageReference:9"], images: [reference], videos: [reference] },
+      { mode: ["imageReference:9"], images: [reference], audios: [reference] },
+      { mode: ["imageReference:9"], images: [reference], other: { content: [] } },
+      { mode: "text", images: [reference] },
+      { mode: "startEndRequired", firstFrame: reference, lastFrame: reference, resolution: "2K" },
+      { mode: "singleImage", images: [reference, reference] },
+      { mode: "singleImage" },
+      { mode: "text", resolution: "adaptive", generateAudio: true },
+      { mode: "text", resolution: "adaptive", ratio: "adaptive" },
+    ];
+    for (const partial of invalid) {
+      const captured: CapturedCall[] = [];
+      await expect(provider.generateVideo.call(context(captured), { model: "minimax-h3", prompt: "p", ...partial })).rejects.toThrow();
+      expect(captured).toHaveLength(0);
+    }
+  });
+
+  test("does not fail over H3 submit failures", async () => {
+    for (const status of [500, 401]) {
+      const captured: CapturedCall[] = [];
+      await expect(provider.generateVideo.call(context(captured, undefined, [], [status]), {
+        model: "minimax-h3", prompt: "p", mode: ["imageReference:9"], images: [reference],
+      })).rejects.toThrow(`HTTP ${status}`);
+      expect(captured).toHaveLength(1);
+      expect(captured[0].method).toBe("POST");
+    }
+  });
+});
+
+describe("fixed Cephalon Seedance reference routing", () => {
+  test("maps reference IDs only to Cephalon and submits seconds with reference images", async () => {
+    for (const [model, destination, duration, resolution] of [
+      ["seedance-2.0-ref", "cephalon-plugin/seedance-2.0", 15, "4K"],
+      ["seedance-2.5-ref", "cephalon-plugin/seedance-2.5", 30, "1080P"],
+    ] as const) {
+      const captured: CapturedCall[] = [];
+      await provider.generateVideo.call(context(captured), {
+        model, prompt: "p", mode: ["imageReference:9"], duration, resolution, ratio: "adaptive", images: [reference],
+      });
+      expect(captured[0].body).toEqual({
+        model: destination, prompt: "p", seconds: duration, resolution, ratio: "adaptive",
+        reference_images: [expect.stringMatching(/^data:image\/png;base64,/)],
+      });
+      expect(captured[0].body).not.toHaveProperty("input_reference");
+      expect(captured[0].body).not.toHaveProperty("last_frame");
+      expect(captured[0].body).not.toHaveProperty("content");
+    }
+  });
+
+  test("rejects every invalid Cephalon reference shape before fetch", async () => {
+    for (const model of ["seedance-2.0-ref", "seedance-2.5-ref"]) {
+      const invalid = [
+        {},
+        { mode: "imageReference:9", images: [reference] },
+        { mode: ["imageReference:8"], images: [reference] },
+        { mode: ["imageReference:9"] },
+        { mode: ["imageReference:9"], images: [] },
+        { mode: ["imageReference:9"], images: Array.from({ length: 10 }, () => reference) },
+        { mode: ["imageReference:9"], images: [{ type: "url", url: "https://example.com/a.png" }] },
+        { mode: ["imageReference:9"], images: [reference], firstFrame: reference },
+        { mode: ["imageReference:9"], images: [reference], lastFrame: reference },
+        { mode: ["imageReference:9"], images: [reference], videos: [reference] },
+        { mode: ["imageReference:9"], images: [reference], audios: [reference] },
+        { mode: ["imageReference:9"], images: [reference], other: { content: [] } },
+      ];
+      for (const partial of invalid) {
+        const captured: CapturedCall[] = [];
+        await expect(provider.generateVideo.call(context(captured), { model, prompt: "p", ...partial })).rejects.toThrow();
+        expect(captured).toHaveLength(0);
+      }
+    }
+  });
+});
+
+describe("fixed plain Seedance routing", () => {
+  test("maps text and i2v requests only to OpenDesign and rejects frames", async () => {
+    const plain = [
+      ["doubao-seedance-2-5-260628", "opendesign-plugin/doubao-seedance-2-5-260628"],
+      ["doubao-seedance-2-5-flash-261115", "opendesign-plugin/doubao-seedance-2-5-flash-261115"],
+      ["doubao-seedance-2-0-260128", "opendesign-plugin/doubao-seedance-2-0-260128"],
+    ] as const;
+    for (const [model, destination] of plain) {
+      const text: CapturedCall[] = [];
+      await provider.generateVideo.call(context(text), { model, prompt: "p", mode: "text" });
+      expect(text[0].body).toEqual({ model: destination, prompt: "p" });
+
+      const i2v: CapturedCall[] = [];
+      await provider.generateVideo.call(context(i2v), { model, prompt: "p", mode: "singleImage", images: [reference] });
+    expect(i2v[0].body).toEqual({ model: destination, prompt: "p", input_reference: expect.stringMatching(/^data:image\/png;base64,/) });
+
+      for (const request of [
+        { prompt: "p", mode: "singleImage", images: [reference], lastFrame: reference },
+        { prompt: "p", mode: "startEndRequired", firstFrame: reference, lastFrame: reference },
+        { prompt: "p", mode: ["imageReference:9"], images: [reference] },
+      ]) {
+        const captured: CapturedCall[] = [];
+        await expect(provider.generateVideo.call(context(captured), { model, ...request })).rejects.toThrow();
+        expect(captured).toHaveLength(0);
+      }
+    }
+  });
+
+  test("rejects raw and unknown routing bypasses", async () => {
+    const ids = [
+      "cephalon-plugin/seedance-2.0",
+      "cephalon-plugin/seedance-2.5",
+      "seedance-2.0",
+      "group/video",
+      "account/video-model",
+    ];
+    for (const model of ids) {
+      const captured: CapturedCall[] = [];
+      await expect(provider.generateVideo.call(context(captured), { model, prompt: "p" })).rejects.toThrow("不支持的视频模型");
+      expect(captured).toHaveLength(0);
+    }
+    expect(provider.models.map((model) => model.id)).not.toContain("seedance-2.0");
+  });
+
+  test("does not fail over plain Seedance submit failures", async () => {
+    for (const status of [500, 401]) {
+      const captured: CapturedCall[] = [];
+      await expect(provider.generateVideo.call(context(captured, undefined, [], [status]), {
+        model: "doubao-seedance-2-5-260628", prompt: "p", mode: "singleImage", images: [reference],
+      })).rejects.toThrow(`HTTP ${status}`);
+      expect(captured).toHaveLength(1);
+      expect(captured[0].body).toMatchObject({ model: "opendesign-plugin/doubao-seedance-2-5-260628" });
+    }
   });
 });
 
@@ -123,7 +364,7 @@ describe("single-image (first frame) models", () => {
         resolution: "720p",
       });
       expect(captured[0].body).toEqual({
-        model,
+        model: `opendesign-plugin/${model}`,
         prompt: "make a clip",
         duration: 4,
         resolution: "720p",
@@ -174,6 +415,9 @@ describe("advertised modes", () => {
   });
 
   test("matches what each model accepts", () => {
+    expect(modes["minimax-h3"]).toEqual(["text", "singleImage", "startEndRequired", ["imageReference:9"]]);
+    expect(modes["seedance-2.0-ref"]).toEqual([["imageReference:9"]]);
+    expect(modes["seedance-2.5-ref"]).toEqual([["imageReference:9"]]);
     for (const id of ["doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115", "doubao-seedance-2-0-260128", "wan-2.7"]) {
       expect(modes[id]).toEqual(["text", "singleImage"]);
     }
@@ -194,7 +438,7 @@ describe("advertised modes", () => {
       ratio: "1:1",
     });
     expect(captured[0].body).toEqual({
-      model: "magi-2",
+      model: "opendesign-plugin/magi-2",
       prompt: "p",
       duration: 4,
       resolution: "1080p",
