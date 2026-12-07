@@ -112,7 +112,7 @@ A first frame is passed as `input_reference`; MAGI-2 and MiniMax H3 can also use
 
 | Model | Modes advertised | Duration | Resolutions | Ratios | Images | Audio | Provenance |
 | --- | --- | --- | --- | --- | ---: | --- | --- |
-| Seedance 2.5 | `text`, `singleImage` | 4–30s | 480p/720p/1080p | adaptive, 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 1 (first frame) | unknown | First frame verified live |
+| Seedance 2.5 | `text`, `singleImage` | 4–30s | 480p/720p/1080p | adaptive, 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 1 (first frame) | unknown | OpenDesign first-frame image-to-video verified live |
 | Seedance 2.5 Flash | `text`, `singleImage` | 4–30s | 480p/720p | adaptive, 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 1 (first frame) | unknown | First frame verified live |
 | Seedance 2.0 | `text`, `singleImage` | 4–30s | 480p/720p/1080p/4k | 16:9, 9:16, 1:1 | 1 (first frame) | unknown | Catalogue-only |
 | Wan 2.7 | `text`, `singleImage` | 2–15s | 720p/1080p | adaptive, 16:9, 9:16, 1:1, 4:3, 3:4 | 1 (first frame) | unknown | First frame verified live |
@@ -139,8 +139,8 @@ These providers can use images as references but not videos or audio. Open Desig
 What the current connector offers:
 
 - **MAGI-2:** up to 5 image references (`imageReference:5`), or a first and last frame (`startEndRequired`). Use it for "these characters/frames" prompts. It does not follow the motion of a source video.
-- **MiniMax H3:** text, first/last frame, or up to 9 image references (`imageReference:9`). Live Toonflow validation is still pending.
-- **Seedance 2.0/2.5 (Reference):** up to 9 image references (`imageReference:9`). Live Toonflow validation is still pending.
+- **MiniMax H3:** text, first/last frame, or up to 9 image references (`imageReference:9`). Live Toonflow validation passed for one image reference at 768P and four seconds.
+- **Seedance 2.0/2.5 (Reference):** up to 9 image references (`imageReference:9`). Live Toonflow validation passed for one image reference at 720P, four seconds, and 16:9.
 - **Seedance 2.x and Wan 2.7:** one first-frame image (the `singleImage` mode), plus text.
 - **Video-to-video or reference-video generation:** pick a model from another Toonflow provider that declares `videoReference` modes, or connect an upstream that accepts reference videos (for example a Volcengine Ark key behind Magpie for Seedance). This repository does not add that route.
 

@@ -23,6 +23,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Documentation
 
 - Document the fixed video routes, safety predicate, capability rows, and OpenDesign Seedance last-frame limitation.
+- Confirm live Toonflow validation for MiniMax H3 reference images, Cephalon Seedance 2.0/2.5 reference images, and OpenDesign Seedance 2.5 first-frame image-to-video.
 
 ## 1.3.0 - 2026-12-07
 
