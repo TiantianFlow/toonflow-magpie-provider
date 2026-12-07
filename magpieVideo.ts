@@ -87,6 +87,9 @@ const VIDEO_MODELS: Record<string, VideoSpec> = {
 
 const POLL_INTERVAL_MS = 3000;
 const MAX_WAIT_MS = 15 * 60 * 1000;
+// A paid task keeps running when a single status poll hits a gateway blip, so a few consecutive transient poll failures are retried.
+const MAX_TRANSIENT_POLL_FAILURES = 5;
+const TRANSIENT_STATUSES = new Set([429, 502, 503, 504]);
 
 function normalizeBaseUrl(raw: unknown): string {
   const value = typeof raw === "string" ? raw.trim().replace(/\/+$/, "") : "";
@@ -149,22 +152,36 @@ async function pollAndDownload(ctx: Context, baseUrl: string, apiKey: string, vi
   const deadline = Date.now() + MAX_WAIT_MS;
   const authHeader = { Authorization: `Bearer ${apiKey}` };
   const encodedId = encodeURIComponent(videoId);
+  let transientFailures = 0;
 
   while (true) {
     ctx.signal?.throwIfAborted();
     if (Date.now() > deadline) throw new Error("视频生成轮询超时，请稍后查看任务状态");
 
-    const statusRes = await ctx.tool.fetch(`${baseUrl}/videos/${encodedId}`, {
-      method: "GET",
-      headers: { Accept: "application/json", ...authHeader },
-    });
+    let statusRes: Response;
+    try {
+      statusRes = await ctx.tool.fetch(`${baseUrl}/videos/${encodedId}`, {
+        method: "GET",
+        headers: { Accept: "application/json", ...authHeader },
+      });
+    } catch (error) {
+      ctx.signal?.throwIfAborted();
+      if (++transientFailures > MAX_TRANSIENT_POLL_FAILURES) throw error;
+      await sleep(POLL_INTERVAL_MS * transientFailures, ctx.signal);
+      continue;
+    }
     if (!statusRes.ok) {
       const detail = await readErrorBody(statusRes, ctx.tool.errorMessage);
       if (statusRes.status === 404 || statusRes.status === 410) {
         throw Object.assign(new Error(`视频任务不存在或已过期：${detail}`), { code: "MEDIA_TASK_FAILED" });
       }
+      if (TRANSIENT_STATUSES.has(statusRes.status) && ++transientFailures <= MAX_TRANSIENT_POLL_FAILURES) {
+        await sleep(POLL_INTERVAL_MS * transientFailures, ctx.signal);
+        continue;
+      }
       throw new Error(`查询视频任务状态失败（HTTP ${statusRes.status}）：${detail}`);
     }
+    transientFailures = 0;
 
     const job = (await statusRes.json()) as {
       status?: unknown;
@@ -198,7 +215,7 @@ async function pollAndDownload(ctx: Context, baseUrl: string, apiKey: string, vi
 export default {
   id: "magpieVideo",
   label: "magpie-video",
-  version: "1.1.0",
+  version: "1.3.0",
   readme: "通过 Magpie OpenAI 兼容视频接口生成 OpenDesign 视频。支持提交、轮询、下载和任务恢复。",
   rules: [
     {
@@ -251,7 +268,7 @@ export default {
       id: "magi-2",
       label: "MAGI-2",
       type: "video",
-      mode: ["text", "singleImage", "startEnd", "imageReference:5"],
+      mode: ["text", "singleImage", "startEndRequired", ["imageReference:5"]],
       audio: true,
       durationResolutionMap: [{ duration: [4, 5], resolution: ["1080p"], ratio: ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9"] }],
     },
@@ -283,22 +300,35 @@ export default {
       }
       body.resolution = request.resolution;
     }
+    const stills = request.images ?? [];
+    const totalImages = (request.firstFrame ? 1 : 0) + (request.lastFrame ? 1 : 0) + stills.length;
+    const maxImages = spec?.images ?? 1;
+    if (totalImages > maxImages) {
+      throw new Error(spec && !spec.lastFrame
+        ? `${request.model} 仅支持 1 张首帧图片，收到 ${totalImages} 张`
+        : `${request.model} 最多支持 ${maxImages} 张参考图片`);
+    }
+    if (spec && !spec.lastFrame && request.lastFrame) throw new Error(`${request.model} 仅支持首帧图片`);
+    // Toonflow's singleImage mode delivers its one still in images[]; a first-frame-only model takes that still as its first frame.
+    const firstFrame = request.firstFrame ?? (spec && !spec.lastFrame ? stills[0] : undefined);
+    const references = spec && !spec.lastFrame ? [] : stills;
+
     if (request.ratio !== undefined) {
       if (spec && !spec.ratios.includes(request.ratio)) {
         throw new Error(`${request.model} 不支持的画面比例：${request.ratio}`);
       }
       body.ratio = request.ratio;
     }
-
-    const totalImages = (request.firstFrame ? 1 : 0) + (request.lastFrame ? 1 : 0) + (request.images?.length ?? 0);
-    const maxImages = spec?.images ?? 1;
-    if (totalImages > maxImages) throw new Error(`${request.model} 最多支持 ${maxImages} 张参考图片`);
-    if (spec && !spec.lastFrame && (request.lastFrame || request.images?.length)) {
-      throw new Error(`${request.model} 仅支持首帧图片`);
+    // Open Design's first-frame video follows the frame's own aspect ratio, and Seedance refuses a fixed ratio next to a first frame
+    // (HTTP 400 invalid_request), so a first-frame-only model sends "adaptive" when the node picked another ratio.
+    if (firstFrame && spec && !spec.lastFrame && body.ratio !== undefined && body.ratio !== "adaptive") {
+      if (spec.ratios.includes("adaptive")) body.ratio = "adaptive";
+      else delete body.ratio;
     }
-    if (request.firstFrame) body.input_reference = toDataUrl(request.firstFrame);
+
+    if (firstFrame) body.input_reference = toDataUrl(firstFrame);
     if (request.lastFrame) body.last_frame = toDataUrl(request.lastFrame);
-    if (request.images?.length) body.reference_images = request.images.map(toDataUrl);
+    if (references.length) body.reference_images = references.map(toDataUrl);
     if (request.generateAudio !== undefined) body.generate_audio = request.generateAudio;
 
     const submitRes = await this.tool.fetch(`${baseUrl}/videos`, {

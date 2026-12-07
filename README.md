@@ -89,15 +89,21 @@ GPT Image 2, 2.6 Flare, and 2.6 Sunburst support edit quality `high`, `low`, or 
 
 ## Video usage
 
-Video requests call `POST /videos`, poll `GET /videos/{id}`, and download `GET /videos/{id}/content`. A first frame is passed as `input_reference`; MAGI-2 can also use `last_frame` and `reference_images`. URLs are not downloaded for references—send base64 or binary image data.
+Video requests call `POST /videos`, poll `GET /videos/{id}`, and download `GET /videos/{id}/content`. A first frame is passed as `input_reference`; MAGI-2 can also use `last_frame` and `reference_images`. URLs are not downloaded for references—send base64 or binary image data. Status polling retries up to five consecutive gateway (HTTP 429/502/503/504) or network errors before giving up, and waits up to 15 minutes for a task.
 
-| Model | Modes | Duration | Resolutions | Ratios | Images | Audio | Provenance |
+**What Toonflow's canvas offers.** The canvas picks a mode from the number of images wired into the node: `text` for none, `singleImage` for one, `startEndRequired` for exactly two (sent as first and last frame), and a `imageReference:N` mode for up to N reference images. A mode name outside that set is never offered, and a reference mode must be written as an array (`["imageReference:5"]`), not a string.
+
+| Model | Modes advertised | Duration | Resolutions | Ratios | Images | Audio | Provenance |
 | --- | --- | --- | --- | --- | ---: | --- | --- |
-| Seedance 2.5 | text, first frame | 4–30s | 480p/720p/1080p | adaptive, 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 1 | unknown | Catalogue-only |
-| Seedance 2.5 Flash | text, first frame | 4–30s | 480p/720p | adaptive, 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 1 | unknown | Catalogue-only |
-| Seedance 2.0 | text, first frame | 4–30s | 480p/720p/1080p/4k | 16:9, 9:16, 1:1 | 1 | unknown | Catalogue-only |
-| Wan 2.7 | text, first frame | 2–15s | 720p/1080p | adaptive, 16:9, 9:16, 1:1, 4:3, 3:4 | 1 | unknown | Catalogue-only |
-| MAGI-2 | text, first image, last frame, references | 4–5s | 1080p | 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 5 | native synchronized | Maintainer-verified |
+| Seedance 2.5 | `text`, `singleImage` | 4–30s | 480p/720p/1080p | adaptive, 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 1 (first frame) | unknown | First frame verified live |
+| Seedance 2.5 Flash | `text`, `singleImage` | 4–30s | 480p/720p | adaptive, 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 1 (first frame) | unknown | First frame verified live |
+| Seedance 2.0 | `text`, `singleImage` | 4–30s | 480p/720p/1080p/4k | 16:9, 9:16, 1:1 | 1 (first frame) | unknown | Catalogue-only |
+| Wan 2.7 | `text`, `singleImage` | 2–15s | 720p/1080p | adaptive, 16:9, 9:16, 1:1, 4:3, 3:4 | 1 (first frame) | unknown | First frame verified live |
+| MAGI-2 | `text`, `singleImage`, `startEndRequired`, `["imageReference:5"]` | 4–5s | 1080p | 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 5 | native synchronized | Verified live: text, 1 and 2 image references, first+last frame |
+
+**First-frame models (Seedance, Wan).** Toonflow's `singleImage` mode delivers its one still in `images[]`; the adapter sends it as the first frame (`input_reference`). More than one image is refused ("仅支持 1 张首帧图片"), and so is a last frame, because Open Design does not take one for these models. Open Design makes a first-frame video follow the frame's own aspect ratio, and Seedance rejects a fixed ratio next to a first frame (HTTP 400 `invalid_request`). When the node picked a fixed ratio such as 9:16 or 16:9, the adapter therefore sends `adaptive` (or omits `ratio` for a model that has no `adaptive` option); text-to-video keeps the chosen ratio.
+
+**MAGI-2.** `singleImage` and `["imageReference:5"]` send the stills as reference images; `startEndRequired` sends the first and last frame.
 
 ### Reference videos and audio are not supported
 
@@ -105,8 +111,8 @@ These providers can use images as references but not videos or audio. Open Desig
 
 What works today:
 
-- **MAGI-2:** up to 5 image references (`imageReference:5`), or a first and last frame. Use it for "these characters/frames" prompts. It does not follow the motion of a source video.
-- **Seedance 2.x and Wan 2.7:** one first-frame image, plus text.
+- **MAGI-2:** up to 5 image references (`imageReference:5`), or a first and last frame (`startEndRequired`). Use it for "these characters/frames" prompts. It does not follow the motion of a source video.
+- **Seedance 2.x and Wan 2.7:** one first-frame image (the `singleImage` mode), plus text.
 - **Video-to-video or reference-video generation:** pick a model from another Toonflow provider that declares `videoReference` modes, or connect an upstream that accepts reference videos (for example a Volcengine Ark key behind Magpie for Seedance). This repository does not add that route.
 
 MAGI-2 always generates native synchronized audio; `generate_audio: false` is refused. Other models pass `generate_audio` through when provided.

@@ -3,7 +3,7 @@ import provider from "./magpieVideo";
 
 type CapturedCall = { url: string; method: string; body?: unknown };
 
-function context(captured: CapturedCall[], saved?: { current: unknown }) {
+function context(captured: CapturedCall[], saved?: { current: unknown }, statuses: Array<number | "error"> = []) {
   return {
     config: { apiUrl: "http://127.0.0.1:3425/v1", apiKey: "test-key" },
     saveTaskData: async (data: unknown) => {
@@ -17,6 +17,9 @@ function context(captured: CapturedCall[], saved?: { current: unknown }) {
         if (url.endsWith("/content")) {
           return new Response(Buffer.from("video-bytes"), { headers: { "content-type": "video/mp4" } });
         }
+        const scripted = statuses.shift();
+        if (scripted === "error") throw new Error("socket hang up");
+        if (scripted) return new Response("bad gateway", { status: scripted });
         return Response.json({ id: "magi-2::task-1", status: "completed", progress: 100 });
       },
       errorMessage(value: unknown) {
@@ -102,5 +105,132 @@ describe("Magpie video provider", () => {
     });
     expect(resumeCaptured[0].url).toContain("/videos/account%2Fvideo-model%3A%3Atask-9");
     expect(result[0].mimeType).toBe("video/mp4");
+  });
+});
+
+describe("single-image (first frame) models", () => {
+  const firstFrameOnly = ["doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115", "doubao-seedance-2-0-260128", "wan-2.7"];
+
+  test("accepts the Toonflow singleImage still in images[] as the first frame", async () => {
+    for (const model of firstFrameOnly) {
+      const captured: CapturedCall[] = [];
+      await provider.generateVideo.call(context(captured), {
+        model,
+        prompt: "make a clip",
+        mode: "singleImage",
+        images: [reference],
+        duration: 4,
+        resolution: "720p",
+      });
+      expect(captured[0].body).toEqual({
+        model,
+        prompt: "make a clip",
+        duration: 4,
+        resolution: "720p",
+        input_reference: expect.stringMatching(/^data:image\/png;base64,/),
+      });
+    }
+  });
+
+  test("sends adaptive ratio, or none, next to a first frame", async () => {
+    const adaptive: CapturedCall[] = [];
+    await provider.generateVideo.call(context(adaptive), { model: "doubao-seedance-2-5-260628", prompt: "p", images: [reference], ratio: "9:16" });
+    expect(adaptive[0].body).toMatchObject({ ratio: "adaptive", input_reference: expect.any(String) });
+    const viaFrame: CapturedCall[] = [];
+    await provider.generateVideo.call(context(viaFrame), { model: "wan-2.7", prompt: "p", firstFrame: reference, ratio: "16:9" });
+    expect(viaFrame[0].body).toMatchObject({ ratio: "adaptive" });
+    const omitted: CapturedCall[] = [];
+    await provider.generateVideo.call(context(omitted), { model: "doubao-seedance-2-0-260128", prompt: "p", images: [reference], ratio: "16:9" });
+    expect(omitted[0].body).not.toHaveProperty("ratio");
+    const text: CapturedCall[] = [];
+    await provider.generateVideo.call(context(text), { model: "doubao-seedance-2-5-260628", prompt: "p", ratio: "16:9" });
+    expect(text[0].body).toMatchObject({ ratio: "16:9" });
+    const magi: CapturedCall[] = [];
+    await provider.generateVideo.call(context(magi), { model: "magi-2", prompt: "p", firstFrame: reference, ratio: "1:1" });
+    expect(magi[0].body).toMatchObject({ ratio: "1:1" });
+  });
+
+  test("rejects more than one image with a clear error", async () => {
+    for (const model of firstFrameOnly) {
+      await expect(provider.generateVideo.call(context([]), { model, prompt: "p", images: [reference, reference] })).rejects.toThrow("仅支持 1 张首帧图片，收到 2 张");
+      await expect(provider.generateVideo.call(context([]), { model, prompt: "p", firstFrame: reference, images: [reference] })).rejects.toThrow("仅支持 1 张首帧图片");
+      await expect(provider.generateVideo.call(context([]), { model, prompt: "p", firstFrame: reference, lastFrame: reference })).rejects.toThrow("仅支持 1 张首帧图片");
+    }
+  });
+});
+
+describe("advertised modes", () => {
+  const modes = Object.fromEntries(provider.models.map((model) => [model.id, model.mode]));
+  // Mirrors Toonflow's videoGenerationNode getMatchingModes: these string modes and imageReference:N arrays are the ones the canvas offers.
+  const toonflowStringModes = ["text", "singleImage", "startEndRequired", "endFrameOptional", "startFrameOptional"];
+
+  test("only uses mode names Toonflow's canvas recognizes", () => {
+    for (const [id, list] of Object.entries(modes)) {
+      for (const mode of list) {
+        const ok = typeof mode === "string" ? toonflowStringModes.includes(mode) : mode.length === 1 && /^imageReference:[1-9]\d?$/.test(mode[0]);
+        expect({ id, mode, ok }).toEqual({ id, mode, ok: true });
+      }
+    }
+  });
+
+  test("matches what each model accepts", () => {
+    for (const id of ["doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115", "doubao-seedance-2-0-260128", "wan-2.7"]) {
+      expect(modes[id]).toEqual(["text", "singleImage"]);
+    }
+    expect(modes["magi-2"]).toEqual(["text", "singleImage", "startEndRequired", ["imageReference:5"]]);
+    expect(JSON.stringify(provider.models)).not.toContain("startEnd\"");
+  });
+
+  test("MAGI-2 start/end mode submits a first and last frame", async () => {
+    const captured: CapturedCall[] = [];
+    await provider.generateVideo.call(context(captured), {
+      model: "magi-2",
+      prompt: "p",
+      mode: "startEndRequired",
+      firstFrame: reference,
+      lastFrame: reference,
+      duration: 4,
+      resolution: "1080p",
+      ratio: "1:1",
+    });
+    expect(captured[0].body).toEqual({
+      model: "magi-2",
+      prompt: "p",
+      duration: 4,
+      resolution: "1080p",
+      ratio: "1:1",
+      input_reference: expect.any(String),
+      last_frame: expect.any(String),
+    });
+  });
+});
+
+// Polling sleeps 3 s between checks; run the timers instantly so retry paths can be tested.
+async function withInstantTimers<T>(run: () => Promise<T>): Promise<T> {
+  const real = globalThis.setTimeout;
+  globalThis.setTimeout = ((handler: () => void, _ms?: number, ...args: unknown[]) => real(handler, 0, ...args)) as typeof setTimeout;
+  try {
+    return await run();
+  } finally {
+    globalThis.setTimeout = real;
+  }
+}
+
+describe("status polling", () => {
+  test("retries transient gateway errors and network errors", async () => {
+    const captured: CapturedCall[] = [];
+    const result = await withInstantTimers(() => provider.generateVideo.call(context(captured, undefined, [502, "error", 503]), { model: "magi-2", prompt: "p" }));
+    expect(result[0]).toMatchObject({ mediaType: "video", mimeType: "video/mp4" });
+    expect(captured.filter((call) => call.method === "GET" && !call.url.endsWith("/content"))).toHaveLength(4);
+  });
+
+  test("gives up after repeated gateway errors", async () => {
+    await expect(withInstantTimers(() => provider.generateVideo.call(context([], undefined, Array(6).fill(502)), { model: "magi-2", prompt: "p" }))).rejects.toThrow("HTTP 502");
+  });
+
+  test("does not retry a missing task", async () => {
+    const captured: CapturedCall[] = [];
+    await expect(withInstantTimers(() => provider.generateVideo.call(context(captured, undefined, [404]), { model: "magi-2", prompt: "p" }))).rejects.toThrow("视频任务不存在或已过期");
+    expect(captured.filter((call) => call.method === "GET")).toHaveLength(1);
   });
 });

@@ -2,9 +2,18 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 1.3.0 - 2026-12-07
+
+### Fixed
+
+- Seedance 2.x and Wan 2.7 accept the single still Toonflow's `singleImage` mode puts in `images[]` as their first frame (`input_reference`) instead of refusing it with "仅支持首帧图片". More than one image, or a last frame, still gets a clear error.
+- First-frame video no longer sends a fixed ratio to Seedance: Open Design returned HTTP 400 `invalid_request` for a first frame next to `ratio` 16:9 (and any other fixed ratio). The adapter sends `adaptive`, or omits `ratio` for a model without that option.
+- MAGI-2 advertised `startEnd`, which Toonflow's canvas does not recognize; it now advertises `startEndRequired`. Its reference mode is now the array `["imageReference:5"]` Toonflow expects, so the canvas can offer it.
+- Status polling retries up to five consecutive HTTP 429/502/503/504 or network errors instead of failing a running paid task on one gateway error.
 
 ### Documentation
+
+- Document the modes Toonflow's canvas offers, each model's advertised modes, and the first-frame and ratio behavior above.
 
 - Document that reference videos and reference audio are not supported by Open Design's media API, why Toonflow reports no suitable generation mode for them, and the supported image-reference alternatives.
 
