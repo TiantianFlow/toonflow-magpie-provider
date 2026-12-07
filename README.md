@@ -1,36 +1,141 @@
 # Toonflow Magpie providers
 
-Media-provider adapters that let [Toonflow](https://github.com/HBAI-Ltd/Toonflow-app) call a [Magpie](https://github.com/yetone/magpie) OpenAI-compatible gateway for image and video generation.
+Toonflow media-provider adapters for a [Magpie](https://github.com/yetone/magpie) OpenAI-compatible gateway backed by OpenDesign models.
 
-These are **media providers** (TypeScript files installed into Toonflow's `data/providers/` directory). They are not Plugin Market nodes, tools, skills, agents, or file extensions. The official Plugin Market does not accept provider `.ts` files.
-
-| File | Provider id | Version | Models |
-| --- | --- | --- | --- |
-| `magpieImage.ts` | `magpieImage` | 1.1.0 | Seedream 5.5, Nano Banana 2, GPT Image 2.0, Seedream 5.0 |
-| `magpieVideo.ts` | `magpieVideo` | 1.0.0 | MAGI-2 |
+These are TypeScript provider files, not Plugin Market nodes, tools, or file extensions. Text-to-image uses `POST /v1/images/generations`; reference-image edits use `POST /v1/images/edits`; video uses `POST /v1/videos` and its status/content endpoints. Image edits require Magpie with the OpenDesign plugin 0.1.22 or compatible.
 
 ## Install
 
-1. Open Toonflow **Settings → Media models** and add a custom provider from each `.ts` file in this repository.
-2. Or copy the files into the Toonflow data directory as `data/providers/magpieImage.ts` and `data/providers/magpieVideo.ts`. The filename must match the provider id (`<id>.ts`). Existing providers with the same name are not overwritten.
-3. After this repository is public, a desktop client can also install from a raw file URL:
+Use one of these methods:
+
+1. In Toonflow, open **Settings → Media models** and add a custom provider from `magpieImage.ts` or `magpieVideo.ts`, either by selecting the file or pasting its source.
+2. Copy the files to Toonflow's provider directory:
 
 ```text
-toonflow://install?type=provider&url=https://raw.githubusercontent.com/<owner>/<repo>/<ref>/magpieImage.ts
+data/providers/magpieImage.ts
+data/providers/magpieVideo.ts
 ```
 
-Provider files must be at most 2 MB.
+The filename must match the provider `id`. Existing providers with the same name are not overwritten.
+
+3. In a desktop client, install from a raw GitHub URL:
+
+```text
+toonflow://install?type=provider&url=https://raw.githubusercontent.com/TiantianFlow/toonflow-magpie-provider/main/magpieImage.ts
+toonflow://install?type=provider&url=https://raw.githubusercontent.com/TiantianFlow/toonflow-magpie-provider/main/magpieVideo.ts
+```
+
+Provider files must be under 2 MiB.
 
 ## Configure
 
-In the provider settings, fill in:
+In each provider, set:
 
-- **Magpie API Base URL:** `http://127.0.0.1:3425/v1` (replace this with your Magpie `/v1` endpoint)
-- **API Key:** your Magpie caller key (not stored in this repository)
+- **Magpie API Base URL:** `http://127.0.0.1:3425/v1`
+- **API Key:** your Magpie caller key
 
-Image edits (a prompt plus one or more reference images) go to `POST /v1/images/edits` and need a Magpie OpenDesign plugin **0.1.21 or later**. Text-only image generation uses `POST /v1/images/generations`. MAGI-2 video uses `POST /v1/videos` and related status/content endpoints.
+The adapter permits HTTP and HTTPS base URLs without credentials or URL fragments. It does not read environment variables.
 
-Reference-image limits for image edits: Seedream 5.5 accepts 1 reference; the others accept up to 5. Masks are not supported. MAGI-2 supports 4 or 5 second 1080p clips with native audio, and up to 5 reference images.
+## Models
+
+The shipped lists are finite and curated so Toonflow gets capabilities immediately. Generation is generic: an image model containing `/` is passed through unchanged; a short image id is prefixed with `opendesign-plugin/`. Video model ids are passed through unchanged and validated by Magpie. For an unknown image model, the adapter uses one reference and omits edit geometry/quality; for an unknown video model, it uses one reference and lets Magpie validate capabilities.
+
+The adapters do not set `modelsUrl`. Toonflow's refresh behavior replaces all models of a returned type, and Magpie `/v1/models` has been observed to omit OpenDesign image models. An empty or mixed response could delete useful static models or mislabel text models. Users can edit the static model array in Toonflow until a safe catalog endpoint is verified.
+
+**Provenance:** Maintainer-verified means the maintainer has used that model through the plugin. Catalogue-only means the row comes from plugin/public catalogue data and still needs a live account check.
+
+### Image models
+
+| Model | Modes | References | Sizes | Ratios | Provenance |
+| --- | --- | ---: | --- | --- | --- |
+| `seedream-5.5` | text, single image | 1 | `1K`, `2K` | `1:1` | Maintainer-verified |
+| `seedream-5.0` | text, images | 5 | `1K`, `2K` | `1:1`, `16:9`, `9:16`, `4:3`, `3:4` | Maintainer-verified |
+| `seedream-5.0-pro` | text, images | 5 | `1K`, `2K` | `1:1`, `16:9`, `9:16`, `4:3`, `3:4` | Catalogue-only |
+| `seedream-5.0-flash` | text, images | 10 | `1K`, `1.5K`, `2K` | none for edits | Catalogue-only |
+| `nano-banana-2` | text, images | 5 | `1K`, `2K` | `1:1`, `16:9`, `9:16`, `4:3`, `3:4` | Maintainer-verified |
+| `nano-banana-2-lite` | text, images | 5 | `1K` | `1:1`, `16:9`, `9:16`, `4:3`, `3:4` | Catalogue-only |
+| `gpt-image-2` | text, images | 5 | `1K`, `2K` | `1:1`, `4:3`, `3:4`, `16:9`, `9:16` | Maintainer-verified |
+| `gpt-image-2.6-flare` | text, images | 16 | `1K` | none for edits | Catalogue-only, live-unconfirmed |
+| `gpt-image-2.6-sunburst` | text, images | 16 | `1K` | none for edits | Catalogue-only, live-unconfirmed |
+
+The public catalogue currently reports 5 references for GPT Image 2.6 Flare/Sunburst while the plugin seed reports 16. The adapter ships 16; verify the live account value before relying on the higher cap.
+
+## Image usage
+
+Text-only requests call `/images/generations` and may include `n`, `size`, `ratio`, `quality`, and extra fields passed by Toonflow.
+
+An edit is a prompt plus reference images. It calls `/images/edits` as multipart with `image` for one reference or repeated `image[]` fields for several. Reference images must be PNG, JPEG, or WebP and at most 50 MiB. Masks are not supported.
+
+### Edit geometry
+
+OpenDesign edit profiles are `ratio@tier` pairs. The adapter sends one `size` field: a supported tier alone when no ratio is supplied, or pixel dimensions encoding a valid ratio/tier pair when a ratio is supplied. It never sends both a tier and a ratio and never sends a bare ratio without a valid pairing. It never crops a reference.
+
+| Model | Supported edit pairs | Unsupported Toonflow ratios |
+| --- | --- | --- |
+| Seedream 5.5 | `1:1@1K`, `1:1@2K` | every non-square ratio maps to `1:1` |
+| Seedream 5.0 | all five ratios at `2K` | `3:2` → `4:3`, `2:3` → `3:4`, `21:9` → `16:9` |
+| Seedream 5.0 Pro | `1:1@1K`; all five ratios at `2K` | `3:2` → `4:3`, `2:3` → `3:4`, `21:9` → `16:9` |
+| Seedream 5.0 Flash | none | no geometry or quality |
+| Nano Banana 2 | five ratios at `1K` and `2K` | `3:2` → `4:3`, `2:3` → `3:4`, `21:9` → `16:9` |
+| Nano Banana 2 Lite | five ratios at `1K` | `3:2` → `4:3`, `2:3` → `3:4`, `21:9` → `16:9` |
+| GPT Image 2 | `1:1`, `4:3`, `3:4` at `1K`; five ratios at `2K` | `3:2` → `4:3`, `2:3` → `3:4`, `21:9` → `16:9` |
+| GPT Image 2.6 Flare / Sunburst | none | no geometry; supported quality is kept |
+
+Seedream 5.5 edits are square-only. Use Seedream 5.0, Nano Banana 2, or GPT Image 2 for non-square edits. The output ratio may differ from the requested ratio after mapping.
+
+GPT Image 2, 2.6 Flare, and 2.6 Sunburst support edit quality `high`, `low`, or `medium`. Other image models omit edit quality.
+
+## Video usage
+
+Video requests call `POST /videos`, poll `GET /videos/{id}`, and download `GET /videos/{id}/content`. A first frame is passed as `input_reference`; MAGI-2 can also use `last_frame` and `reference_images`. URLs are not downloaded for references—send base64 or binary image data.
+
+| Model | Modes | Duration | Resolutions | Ratios | Images | Audio | Provenance |
+| --- | --- | --- | --- | --- | ---: | --- | --- |
+| Seedance 2.5 | text, first frame | 4–30s | 480p/720p/1080p | adaptive, 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 1 | unknown | Catalogue-only |
+| Seedance 2.5 Flash | text, first frame | 4–30s | 480p/720p | adaptive, 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 1 | unknown | Catalogue-only |
+| Seedance 2.0 | text, first frame | 4–30s | 480p/720p/1080p/4k | 16:9, 9:16, 1:1 | 1 | unknown | Catalogue-only |
+| Wan 2.7 | text, first frame | 2–15s | 720p/1080p | adaptive, 16:9, 9:16, 1:1, 4:3, 3:4 | 1 | unknown | Catalogue-only |
+| MAGI-2 | text, first image, last frame, references | 4–5s | 1080p | 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 5 | native synchronized | Maintainer-verified |
+
+MAGI-2 always generates native synchronized audio; `generate_audio: false` is refused. Other models pass `generate_audio` through when provided.
+
+## Live edit proof
+
+Run this against your own Magpie gateway after putting a small PNG at `reference.png`:
+
+```sh
+set -euo pipefail
+: "${MAGPIE_BASE_URL:?Set MAGPIE_BASE_URL}"
+: "${MAGPIE_API_KEY:?Set MAGPIE_API_KEY}"
+
+curl --fail-with-body -sS "$MAGPIE_BASE_URL/images/edits" \
+  -H "Authorization: Bearer $MAGPIE_API_KEY" \
+  -F 'model=opendesign-plugin/seedream-5.5' \
+  -F 'prompt=smoke test' \
+  -F 'size=1024x1024' \
+  -F 'image=@reference.png;type=image/png'
+```
+
+Repeat for a non-square profile with Seedream 5.0 by replacing the model and `size` with `opendesign-plugin/seedream-5.0` and `2048x1152`.
+
+## Troubleshooting
+
+- **HTTP 401:** check the Magpie caller key. It is not an OpenDesign account credential.
+- **HTTP 404 on `/images/edits`:** your Magpie gateway is missing the OpenDesign image-edit plugin or uses a version older than 0.1.22.
+- **Redirect or host errors:** use a reachable Magpie base URL with HTTP or HTTPS and no credentials or fragment.
+- **HTTP 413 or reference-size errors:** reduce the number or size of references; each image is limited to 50 MiB.
+- **Unsupported model:** use a shipped model or a full gateway model id containing `/`.
+- **Empty or incorrect model list after refresh:** restore the static models. `modelsUrl` is intentionally disabled because `/v1/models` may omit OpenDesign image models.
+- **GPT Image 2 edit HTTP 504:** the plugin's edit poll can time out after about 50 seconds while the edit may still finish on OpenDesign. Check OpenDesign before resubmitting because retrying can create a duplicate edit.
+
+## Validation
+
+With Bun installed:
+
+```sh
+bun test
+bun run scripts/validate.ts
+```
 
 ## License
 
