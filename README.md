@@ -99,6 +99,16 @@ Video requests call `POST /videos`, poll `GET /videos/{id}`, and download `GET /
 | Wan 2.7 | text, first frame | 2–15s | 720p/1080p | adaptive, 16:9, 9:16, 1:1, 4:3, 3:4 | 1 | unknown | Catalogue-only |
 | MAGI-2 | text, first image, last frame, references | 4–5s | 1080p | 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 5 | native synchronized | Maintainer-verified |
 
+### Reference videos and audio are not supported
+
+These providers can use images as references but not videos or audio. Open Design's media API takes only `images` with the roles `first_frame`, `last_frame` and `reference`, and Magpie's OpenDesign plugin has no field for a reference video or reference audio. Toonflow therefore shows "当前模型没有适合这些参考素材的生成模式" (no suitable generation mode for these references) when a video node has a video or audio reference wired in, and the adapter refuses such a request itself if one reaches it. This applies to every shipped model; the modes declared in `magpieVideo.ts` match what Open Design accepts, so none claims video input.
+
+What works today:
+
+- **MAGI-2:** up to 5 image references (`imageReference:5`), or a first and last frame. Use it for "these characters/frames" prompts. It does not follow the motion of a source video.
+- **Seedance 2.x and Wan 2.7:** one first-frame image, plus text.
+- **Video-to-video or reference-video generation:** pick a model from another Toonflow provider that declares `videoReference` modes, or connect an upstream that accepts reference videos (for example a Volcengine Ark key behind Magpie for Seedance). This repository does not add that route.
+
 MAGI-2 always generates native synchronized audio; `generate_audio: false` is refused. Other models pass `generate_audio` through when provided.
 
 ## Live edit proof

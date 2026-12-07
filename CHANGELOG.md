@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Documentation
+
+- Document that reference videos and reference audio are not supported by Open Design's media API, why Toonflow reports no suitable generation mode for them, and the supported image-reference alternatives.
+
 ## 1.2.0 - 2026-12-07
 
 ### Added
