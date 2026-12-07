@@ -17,6 +17,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Security
 
 - Validate image roles, media types, modes, and provider-specific request shapes before any network call.
+- Look up fixed video models with own properties only and reject H3 frame requests that also contain `images[]` before network call.
 - Preserve no-failover behavior across OpenDesign and Cephalon video providers.
 
 ### Documentation

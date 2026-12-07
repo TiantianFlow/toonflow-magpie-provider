@@ -236,6 +236,59 @@ describe("fixed Cephalon H3 routing", () => {
     }
   });
 
+  test("rejects inherited model names before fetch in all H3 media modes", async () => {
+    for (const model of ["constructor", "toString", "__proto__"]) {
+      const invalidRequests = [
+        { model, prompt: "p", mode: "text" },
+        { model, prompt: "p", mode: "singleImage", images: [reference] },
+      ];
+      for (const request of invalidRequests) {
+        const captured: CapturedCall[] = [];
+        await expect(provider.generateVideo.call(context(captured), request)).rejects.toThrow("不支持的视频模型");
+        expect(captured).toHaveLength(0);
+      }
+    }
+  });
+
+  test("rejects inherited model names on a plain Cephalon-free model before fetch", async () => {
+    for (const model of ["constructor", "toString", "__proto__"]) {
+      const captured: CapturedCall[] = [];
+      await expect(provider.generateVideo.call(context(captured), {
+        model, prompt: "p", mode: "singleImage", images: [reference],
+      })).rejects.toThrow("不支持的视频模型");
+      expect(captured).toHaveLength(0);
+    }
+  });
+
+  test("rejects H3 frames mixed with image references before fetch", async () => {
+    const mixedImage = { type: "binary", data: new Uint8Array([4, 5, 6]), mimeType: "image/png" } as const;
+    const invalid = [
+      {
+        mode: "singleImage",
+        firstFrame: reference,
+        images: [mixedImage],
+      },
+      {
+        mode: "singleImage",
+        lastFrame: mixedImage,
+        images: [reference],
+      },
+      {
+        mode: "startEndRequired",
+        firstFrame: reference,
+        lastFrame: mixedImage,
+        images: [mixedImage],
+      },
+    ];
+    for (const partial of invalid) {
+      const captured: CapturedCall[] = [];
+      await expect(provider.generateVideo.call(context(captured), {
+        model: "minimax-h3", prompt: "p", resolution: "768P", ...partial,
+      })).rejects.toThrow("MiniMax H3 帧模式不支持参考图片");
+      expect(captured).toHaveLength(0);
+    }
+  });
+
   test("does not fail over H3 submit failures", async () => {
     for (const status of [500, 401]) {
       const captured: CapturedCall[] = [];

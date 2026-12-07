@@ -106,7 +106,7 @@ The connector validates model, mode, image roles, duration, resolution, and rati
 
 ## Video usage
 
-A first frame is passed as `input_reference`; MAGI-2 and MiniMax H3 can also use `last_frame` and `reference_images`. URLs are not downloaded for references—send base64 or binary image data. Status polling retries up to five consecutive gateway (HTTP 429/502/503/504) or network errors before giving up, and waits up to 15 minutes for a task.
+A first frame is passed as `input_reference`; MAGI-2 and MiniMax H3 can also use `last_frame` and `reference_images` in their matching modes. MiniMax H3 refuses any mixture of `firstFrame` or `lastFrame` with `images[]`. URLs are not downloaded for references—send base64 or binary image data. Status polling retries up to five consecutive gateway (HTTP 429/502/503/504) or network errors before giving up, and waits up to 15 minutes for a task.
 
 **What Toonflow's canvas offers.** The canvas picks a mode from the number of images wired into the node: `text` for none, `singleImage` for one, `startEndRequired` for exactly two (sent as first and last frame), and a `imageReference:N` mode for up to N reference images. A mode name outside that set is never offered, and a reference mode must be written as an array (`["imageReference:5"]`), not a string.
 

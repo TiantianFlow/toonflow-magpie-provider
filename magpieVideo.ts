@@ -370,8 +370,7 @@ export default {
     this.signal?.throwIfAborted();
     const baseUrl = normalizeBaseUrl(this.config.apiUrl);
     const apiKey = normalizeApiKey(this.config.apiKey);
-    const spec = VIDEO_MODELS[request.model];
-    if (!spec) throw new Error(`不支持的视频模型：${request.model}`);
+    const spec = Object.hasOwn(VIDEO_MODELS, request.model) ? VIDEO_MODELS[request.model] : undefined;
     if (!spec) throw new Error(`不支持的视频模型：${request.model}`);
     const prompt = typeof request.prompt === "string" ? request.prompt.trim() : "";
     if (!prompt) throw new Error("请输入视频生成提示词");
@@ -432,7 +431,10 @@ export default {
         const ratio = validateRatio(spec, request.ratio, spec.ratios.filter((value) => value !== "adaptive"));
         body.ratio = ratio ?? "16:9";
       } else if (mode === "singleImage" || mode === "startEndRequired") {
-        if (mode === "startEndRequired" && stills.length) throw new Error("MiniMax H3 首尾帧请求不支持参考图片");
+        const hasFrame = request.firstFrame || request.lastFrame;
+        if (stills.length && (hasFrame || mode === "startEndRequired")) {
+          throw new Error("MiniMax H3 帧模式不支持参考图片");
+        }
         if (mode === "singleImage" && stills.length > 1) throw new Error("MiniMax H3 单帧模式只支持一张图片");
         const firstFrame = request.firstFrame ?? stills[0];
         const lastFrame = request.lastFrame;
