@@ -6,7 +6,7 @@ These are **media providers** (TypeScript files installed into Toonflow's `data/
 
 | File | Provider id | Version | Models |
 | --- | --- | --- | --- |
-| `magpieImage.ts` | `magpieImage` | 1.1.0 | Seedream 5.5, Nano Banana 2, GPT Image 2.0, Seedream 5.0 |
+| `magpieImage.ts` | `magpieImage` | 1.1.1 | Seedream 5.5, Seedream 5.0, Seedream 5.0 Pro, Seedream 5.0 Flash, Nano Banana 2, Nano Banana 2 Lite, GPT Image 2.0, GPT Image 2.6 Flare / Sunburst |
 | `magpieVideo.ts` | `magpieVideo` | 1.0.0 | MAGI-2 |
 
 ## Install
@@ -30,7 +30,26 @@ In the provider settings, fill in:
 
 Image edits (a prompt plus one or more reference images) go to `POST /v1/images/edits` and need a Magpie OpenDesign plugin **0.1.21 or later**. Text-only image generation uses `POST /v1/images/generations`. MAGI-2 video uses `POST /v1/videos` and related status/content endpoints.
 
-Reference-image limits for image edits: Seedream 5.5 accepts 1 reference; the others accept up to 5. Masks are not supported. MAGI-2 supports 4 or 5 second 1080p clips with native audio, and up to 5 reference images.
+## Image edit geometry
+
+Magpie OpenDesign edits accept only model-specific aspect-ratio profiles. The connector sends one `size` field containing the requested ratio when supported, or the mapped ratio below. For models without an edit profile, it omits edit geometry and quality. Seedream 5.5 edits are square-only; use Seedream 5.0, Nano Banana 2, or GPT Image 2 for non-square edits. The output ratio can differ from the requested ratio when it is mapped.
+
+| Model | Edit profiles | Unsupported Toonflow ratios |
+| --- | --- | --- |
+| Seedream 5.5 | `1K` and `2K`: `1:1` | every non-square ratio maps to `1:1` |
+| Seedream 5.0 | `2K`: `1:1`, `16:9`, `9:16`, `4:3`, `3:4` | `3:2` → `4:3`, `2:3` → `3:4`, `21:9` → `16:9` |
+| Seedream 5.0 Pro | `1K`: `1:1`; `2K`: `1:1`, `16:9`, `9:16`, `4:3`, `3:4` | `3:2` → `4:3`, `2:3` → `3:4`, `21:9` → `16:9` |
+| Seedream 5.0 Flash | none | no geometry or quality is sent |
+| Nano Banana 2 | `1K` and `2K`: `1:1`, `16:9`, `9:16`, `4:3`, `3:4` | `3:2` → `4:3`, `2:3` → `3:4`, `21:9` → `16:9` |
+| Nano Banana 2 Lite | `1K`: `1:1`, `16:9`, `9:16`, `4:3`, `3:4` | `3:2` → `4:3`, `2:3` → `3:4`, `21:9` → `16:9` |
+| GPT Image 2 | `1K`: `1:1`, `4:3`, `3:4`; `2K`: `1:1`, `16:9`, `9:16`, `4:3`, `3:4` | `3:2` → `4:3`, `2:3` → `3:4`, `21:9` → `16:9` |
+| GPT Image 2.6 Flare / Sunburst | none | no geometry or quality is sent |
+
+Reference-image limits for image edits: Seedream 5.5 accepts 1; Seedream 5.0 family and Nano Banana 2 family accept up to 5 except Seedream 5.0 Flash (10); GPT Image 2 accepts up to 5; GPT Image 2.6 Flare and Sunburst accept up to 16. Masks are not supported. MAGI-2 supports 4 or 5 second 1080p clips with native audio, and up to 5 reference images.
+
+## Troubleshooting
+
+- **GPT Image 2 edit returns HTTP 504:** the plugin's edit poll can time out after about 50 seconds, while the edit may still finish on OpenDesign. Check your OpenDesign account before resubmitting; retrying can create a duplicate edit.
 
 ## License
 

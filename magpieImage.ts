@@ -34,24 +34,49 @@ type Context = {
 
 const GATEWAY_MODEL: Record<string, string> = {
   "gpt-image-2": "opendesign-plugin/gpt-image-2",
+  "gpt-image-2.6-flare": "opendesign-plugin/gpt-image-2.6-flare",
+  "gpt-image-2.6-sunburst": "opendesign-plugin/gpt-image-2.6-sunburst",
   "nano-banana-2": "opendesign-plugin/nano-banana-2",
+  "nano-banana-2-lite": "opendesign-plugin/nano-banana-2-lite",
   "seedream-5.5": "opendesign-plugin/seedream-5.5",
   "seedream-5.0": "opendesign-plugin/seedream-5.0",
+  "seedream-5.0-pro": "opendesign-plugin/seedream-5.0-pro",
+  "seedream-5.0-flash": "opendesign-plugin/seedream-5.0-flash",
 };
 
-// Reference-image limits of the OpenDesign edit endpoint (plugin 0.1.21): seedream-5.5 takes one
-// reference; the others take up to five. No model accepts a mask.
+// Reference-image limits of the OpenDesign edit endpoint (plugin 0.1.21). No model accepts a mask.
 const MAX_REFERENCES: Record<string, number> = {
   "gpt-image-2": 5,
+  "gpt-image-2.6-flare": 16,
+  "gpt-image-2.6-sunburst": 16,
   "nano-banana-2": 5,
+  "nano-banana-2-lite": 5,
   "seedream-5.5": 1,
   "seedream-5.0": 5,
+  "seedream-5.0-pro": 5,
+  "seedream-5.0-flash": 10,
 };
 const REFERENCE_MIMES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const MAX_REFERENCE_BYTES = 50 * 1024 * 1024;
 
 const SIZES = ["1024x1024", "1536x1024", "1024x1536", "1K", "2K", "4K"];
 const RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"];
+
+const EDIT_RATIOS: Record<string, Record<string, string[]>> = {
+  "seedream-5.5": { "1K": ["1:1"], "2K": ["1:1"] },
+  "seedream-5.0": { "2K": ["1:1", "16:9", "9:16", "4:3", "3:4"] },
+  "seedream-5.0-pro": { "1K": ["1:1"], "2K": ["1:1", "16:9", "9:16", "4:3", "3:4"] },
+  "nano-banana-2": { "1K": ["1:1", "16:9", "9:16", "4:3", "3:4"], "2K": ["1:1", "16:9", "9:16", "4:3", "3:4"] },
+  "nano-banana-2-lite": { "1K": ["1:1", "16:9", "9:16", "4:3", "3:4"] },
+  "gpt-image-2": { "1K": ["1:1", "4:3", "3:4"], "2K": ["1:1", "16:9", "9:16", "4:3", "3:4"] }
+};
+
+const EDIT_DEFAULT_TIERS: Record<string, string> = {
+  "seedream-5.5": "1K",
+  "seedream-5.0": "2K",
+  "nano-banana-2": "2K",
+  "gpt-image-2": "2K",
+};
 
 function normalizeBaseUrl(raw: unknown): string {
   const value = typeof raw === "string" ? raw.trim().replace(/\/+$/, "") : "";
@@ -148,15 +173,49 @@ function multipartBody(fields: [string, string][], files: [string, ReferenceFile
   return { body: new Uint8Array(Buffer.concat(chunks)), contentType: `multipart/form-data; boundary=${boundary}` };
 }
 
-// The edit endpoint takes the output shape in `size` only (a pixel size, a tier, or a ratio such as
-// 16:9); a standalone ratio field is dropped by the gateway. A ratio wins over a tier, because the
-// shape matters more than the tier for an edit.
+function editAspect(value: string): number | undefined {
+  const match = /^(\d+):(\d+)$/.exec(value);
+  if (!match) return undefined;
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  return width > 0 && height > 0 ? width / height : undefined;
+}
+
+function defaultEditTier(profile: Record<string, string[]>, model: string): string {
+  return EDIT_DEFAULT_TIERS[model] || Object.keys(profile)[0];
+}
+
 function editSize(request: ImageRequest): string | undefined {
-  const size = request.size?.trim();
-  const ratio = request.ratio?.trim();
-  if (size && /^\d+x\d+$/i.test(size)) return size;
-  if (ratio) return ratio;
-  return size || undefined;
+  const profile = EDIT_RATIOS[request.model];
+  if (!profile) return undefined;
+  const requestedRatio = request.ratio?.trim();
+  if (requestedRatio) {
+    const supported = Object.values(profile).flat();
+    if (supported.includes(requestedRatio)) return requestedRatio;
+
+    const requestedAspect = editAspect(requestedRatio);
+    if (requestedAspect === undefined) return defaultEditTier(profile, request.model);
+    const sameOrientation = supported.filter((ratio) => {
+      const aspect = editAspect(ratio);
+      return aspect !== undefined && (aspect < 1) === (requestedAspect < 1);
+    });
+    const candidates = sameOrientation.length ? sameOrientation : supported;
+    let best = candidates[0];
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const candidate of candidates) {
+      const aspect = editAspect(candidate)!;
+      const distance = Math.abs(Math.log(requestedAspect) - Math.log(aspect));
+      if (distance < bestDistance) {
+        best = candidate;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
+
+  const requestedSize = request.size?.trim();
+  if (requestedSize && requestedSize in profile) return requestedSize;
+  return defaultEditTier(profile, request.model);
 }
 
 async function readErrorBody(response: Response, errorMessage: (v: unknown) => string): Promise<string> {
@@ -194,7 +253,7 @@ async function readAssets(ctx: Context, res: Response): Promise<MediaAsset[]> {
 export default {
   id: "magpieImage",
   label: "magpie-image",
-  version: "1.1.0",
+  version: "1.1.1",
   readme:
     "通过 Magpie OpenAI 兼容图片接口调用 OpenDesign 的 GPT Image 2.0、Nano Banana 2、Seedream 5.5、Seedream 5.0：文生图走 POST /v1/images/generations，带参考图时走 POST /v1/images/edits（multipart；需要 Magpie 的 OpenDesign 插件 0.1.21 及以上）。参考图上限：Seedream 5.5 为 1 张，其余 5 张；不支持蒙版。",
   rules: [
@@ -278,7 +337,7 @@ export default {
         this.signal?.throwIfAborted();
         const fields: [string, string][] = [["model", gatewayModel], ["prompt", prompt], ["n", "1"]];
         if (size) fields.push(["size", size]);
-        if (request.quality) fields.push(["quality", request.quality]);
+        if (request.quality && size) fields.push(["quality", request.quality]);
         const form = multipartBody(fields, files.map((file): [string, ReferenceFile] => [files.length > 1 ? "image[]" : "image", file]));
         const res = await this.tool.fetch(`${baseUrl}/images/edits`, {
           method: "POST",
