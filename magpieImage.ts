@@ -56,6 +56,45 @@ const EDIT_PROFILES: Record<string, [string, string][]> = {
   "gpt-image-2": [["1K", "1:1"], ["1K", "4:3"], ["1K", "3:4"], ["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]]
 };
 
+const EDIT_DEFAULT_PAIRS: Record<string, Record<string, [string, string]>> = {
+  "seedream-5.5": { "1:1": ["1K", "1:1"] },
+  "seedream-5.0": {
+    "1:1": ["2K", "1:1"],
+    "16:9": ["2K", "16:9"],
+    "9:16": ["2K", "9:16"],
+    "4:3": ["2K", "4:3"],
+    "3:4": ["2K", "3:4"],
+  },
+  "seedream-5.0-pro": {
+    "1:1": ["2K", "1:1"],
+    "16:9": ["2K", "16:9"],
+    "9:16": ["2K", "9:16"],
+    "4:3": ["2K", "4:3"],
+    "3:4": ["2K", "3:4"],
+  },
+  "nano-banana-2": {
+    "1:1": ["2K", "1:1"],
+    "16:9": ["2K", "16:9"],
+    "9:16": ["2K", "9:16"],
+    "4:3": ["2K", "4:3"],
+    "3:4": ["2K", "3:4"],
+  },
+  "nano-banana-2-lite": {
+    "1:1": ["1K", "1:1"],
+    "16:9": ["1K", "16:9"],
+    "9:16": ["1K", "9:16"],
+    "4:3": ["1K", "4:3"],
+    "3:4": ["1K", "3:4"],
+  },
+  "gpt-image-2": {
+    "1:1": ["1K", "1:1"],
+    "4:3": ["1K", "4:3"],
+    "3:4": ["1K", "3:4"],
+    "16:9": ["2K", "16:9"],
+    "9:16": ["2K", "9:16"],
+  },
+};
+
 const EDIT_QUALITY_MODELS: Record<string, string[]> = {
   "gpt-image-2": ["high", "low", "medium"],
   "gpt-image-2.6-flare": ["high", "low", "medium"],
@@ -88,6 +127,10 @@ function normalizeApiKey(raw: unknown): string {
 
 function gatewayModel(model: string): string {
   return model.includes("/") ? model : `opendesign-plugin/${model}`;
+}
+
+function capabilityModel(model: string): string {
+  return model.startsWith("opendesign-plugin/") ? model.slice("opendesign-plugin/".length) : model;
 }
 
 function toDataUrl(input: MediaInput): string {
@@ -170,20 +213,23 @@ function editAspect(value: string): number | undefined {
 }
 
 function editSize(request: ImageRequest): string | undefined {
-  const profiles = EDIT_PROFILES[request.model];
+  const lookupModel = capabilityModel(request.model);
+  const profiles = EDIT_PROFILES[lookupModel];
   if (!profiles) return undefined;
   const requestedRatio = request.ratio?.trim();
   const requestedSize = request.size?.trim();
+  if (requestedRatio?.toLowerCase() === "auto") return undefined;
   if (requestedRatio) {
     const supported = [...new Set(profiles.map(([, ratio]) => ratio))];
     if (supported.includes(requestedRatio)) {
-      const matchingProfiles = profiles.filter(([, ratio]) => ratio === requestedRatio);
-      const selectedProfile = matchingProfiles.find(([tier]) => tier === requestedSize) ?? matchingProfiles[0];
-      return editDimensions(selectedProfile);
+      const defaultPair = EDIT_DEFAULT_PAIRS[lookupModel]?.[requestedRatio];
+      if (!defaultPair) return undefined;
+      const requestedPair = profiles.find(([tier, ratio]) => ratio === requestedRatio && tier === requestedSize);
+      return editDimensions(requestedPair ?? defaultPair);
     }
 
     const requestedAspect = editAspect(requestedRatio);
-    if (requestedAspect === undefined) return editDimensions(profiles[0]);
+    if (requestedAspect === undefined) return undefined;
     const mappedRatio = (() => {
       const sameOrientation = supported.filter((ratio) => {
         const aspect = editAspect(ratio);
@@ -202,9 +248,10 @@ function editSize(request: ImageRequest): string | undefined {
       }
       return best;
     })();
-    const matchingProfiles = profiles.filter(([, ratio]) => ratio === mappedRatio);
-    const selectedProfile = matchingProfiles.find(([tier]) => tier === requestedSize) ?? matchingProfiles[0];
-    return editDimensions(selectedProfile);
+    const defaultPair = EDIT_DEFAULT_PAIRS[lookupModel]?.[mappedRatio];
+    if (!defaultPair) return undefined;
+    const requestedPair = profiles.find(([tier, ratio]) => ratio === mappedRatio && tier === requestedSize);
+    return editDimensions(requestedPair ?? defaultPair);
   }
 
   if (requestedSize && profiles.some(([tier]) => tier === requestedSize)) return requestedSize;
@@ -224,7 +271,7 @@ function editDimensions([tier, ratio]: [string, string]): string {
 
 function editQuality(request: ImageRequest): string | undefined {
   const quality = request.quality?.trim();
-  return quality && EDIT_QUALITY_MODELS[request.model]?.includes(quality) ? quality : undefined;
+  return quality && EDIT_QUALITY_MODELS[capabilityModel(request.model)]?.includes(quality) ? quality : undefined;
 }
 
 async function readErrorBody(response: Response, errorMessage: (v: unknown) => string): Promise<string> {
@@ -374,7 +421,7 @@ export default {
     if (references.length || request.mask) {
       // Reference images: an edit. OpenDesign edits take a prompt plus references and no mask.
       if (request.mask) throw new Error("OpenDesign 图片编辑不支持蒙版，请去掉蒙版后重试。");
-      const cap = MAX_REFERENCES[request.model] ?? 1;
+      const cap = MAX_REFERENCES[capabilityModel(request.model)] ?? 1;
       if (references.length > cap) throw new Error(`${request.model} 最多支持 ${cap} 张参考图，当前 ${references.length} 张`);
       const files: ReferenceFile[] = [];
       for (let i = 0; i < references.length; i++) files.push(await referenceFile(this, references[i], i));

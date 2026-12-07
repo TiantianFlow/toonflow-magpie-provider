@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import provider from "./magpieImage";
+import { default as imageProvider } from "./magpieImage";
 
 const EDIT_PROFILES = {
   "seedream-5.5": [["1K", "1:1"], ["2K", "1:1"]],
@@ -8,6 +8,15 @@ const EDIT_PROFILES = {
   "nano-banana-2": [["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"], ["1K", "1:1"], ["1K", "16:9"], ["1K", "9:16"], ["1K", "4:3"], ["1K", "3:4"]],
   "nano-banana-2-lite": [["1K", "1:1"], ["1K", "16:9"], ["1K", "9:16"], ["1K", "4:3"], ["1K", "3:4"]],
   "gpt-image-2": [["1K", "1:1"], ["1K", "4:3"], ["1K", "3:4"], ["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]],
+};
+
+const EDIT_DEFAULT_PAIRS = {
+  "seedream-5.5": { "1:1": ["1K", "1:1"] },
+  "seedream-5.0": { "1:1": ["2K", "1:1"], "16:9": ["2K", "16:9"], "9:16": ["2K", "9:16"], "4:3": ["2K", "4:3"], "3:4": ["2K", "3:4"] },
+  "seedream-5.0-pro": { "1:1": ["2K", "1:1"], "16:9": ["2K", "16:9"], "9:16": ["2K", "9:16"], "4:3": ["2K", "4:3"], "3:4": ["2K", "3:4"] },
+  "nano-banana-2": { "1:1": ["2K", "1:1"], "16:9": ["2K", "16:9"], "9:16": ["2K", "9:16"], "4:3": ["2K", "4:3"], "3:4": ["2K", "3:4"] },
+  "nano-banana-2-lite": { "1:1": ["1K", "1:1"], "16:9": ["1K", "16:9"], "9:16": ["1K", "9:16"], "4:3": ["1K", "4:3"], "3:4": ["1K", "3:4"] },
+  "gpt-image-2": { "1:1": ["1K", "1:1"], "4:3": ["1K", "4:3"], "3:4": ["1K", "3:4"], "16:9": ["2K", "16:9"], "9:16": ["2K", "9:16"] },
 };
 
 const UNPROFILED_MODELS = ["seedream-5.0-flash", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst"];
@@ -62,7 +71,7 @@ function context(captured: CapturedRequest[]) {
 
 async function edit(model: string, request: Record<string, unknown>) {
   const captured: CapturedRequest[] = [];
-  await provider.generateImage.call(context(captured), {
+  await imageProvider.generateImage.call(context(captured), {
     model,
     prompt: "edit this image",
     images: [{ type: "binary", data: new Uint8Array([1, 2, 3]), mimeType: "image/png" }],
@@ -76,7 +85,7 @@ function expectedSize(model: string, requestedRatio: string): string {
   const supported = [...new Set(EDIT_PROFILES[model].map(([, ratio]) => ratio))];
   const mappedRatio = supported.length === 1 && supported[0] === "1:1" ? "1:1" : supported.includes(requestedRatio) ? requestedRatio : RATIO_MAPPINGS[requestedRatio];
   if (!mappedRatio) throw new Error(`No expected mapping for ${model} ${requestedRatio}`);
-  const [tier, ratio] = EDIT_PROFILES[model].find(([, candidate]) => candidate === mappedRatio)!;
+  const [tier, ratio] = EDIT_DEFAULT_PAIRS[model][mappedRatio];
   const longest = tier === "1K" ? 1024 : tier === "1.5K" ? 1536 : 2048;
   const [widthRatio, heightRatio] = ratio.split(":").map(Number);
   if (widthRatio > heightRatio) return `${longest}x${Math.round((longest * heightRatio) / widthRatio)}`;
@@ -86,7 +95,7 @@ function expectedSize(model: string, requestedRatio: string): string {
 
 describe("Magpie image edit geometry", () => {
   test("ships the complete image model catalogue", () => {
-    expect(provider.models.map((model) => model.id)).toEqual([
+    expect(imageProvider.models.map((model) => model.id)).toEqual([
       "seedream-5.5",
       "seedream-5.0",
       "seedream-5.0-pro",
@@ -111,7 +120,7 @@ describe("Magpie image edit geometry", () => {
 
   test("generates images through the generations endpoint", async () => {
     const captured: CapturedRequest[] = [];
-    await provider.generateImage.call(context(captured), {
+    await imageProvider.generateImage.call(context(captured), {
       model: "gateway/unknown-model",
       prompt: "make a picture",
       n: 2,
@@ -128,6 +137,44 @@ describe("Magpie image edit geometry", () => {
     expect((await edit("seedream-5.0", { ratio: "21:9" })).fields.size).toBe("2048x1152");
     expect((await edit("seedream-5.5", { ratio: "16:9" })).fields.size).toBe("1024x1024");
     expect((await edit("seedream-5.5", { ratio: "3:4" })).fields.size).toBe("1024x1024");
+  });
+
+  test("uses explicit accepted ratio-to-tier defaults", async () => {
+    for (const [model, defaults] of Object.entries(EDIT_DEFAULT_PAIRS)) {
+      for (const [ratio, [tier]] of Object.entries(defaults)) {
+        const result = await edit(model, { ratio });
+        expect(result.fields.size).toBe(expectedSize(model, ratio));
+        expect(EDIT_PROFILES[model]).toContainEqual([tier, ratio]);
+        expect(result.fields.model).toBe(`opendesign-plugin/${model}`);
+      }
+    }
+    expect((await edit("seedream-5.0-pro", { ratio: "1:1" })).fields.size).toBe("2048x2048");
+  });
+
+  test("treats auto as no requested edit geometry", async () => {
+    for (const model of ["seedream-5.0", "seedream-5.0-flash", "gpt-image-2.6-flare"]) {
+      const result = await edit(model, { ratio: "AUTO", size: "2K", quality: "high" });
+      expect(result.fields).not.toHaveProperty("size");
+      if (model !== "gpt-image-2.6-flare") expect(result.fields).not.toHaveProperty("quality");
+    }
+    expect((await edit("seedream-5.0", { size: "2K" })).fields.size).toBe("2K");
+  });
+
+  test("normalizes known opendesign-plugin slash ids", async () => {
+    const model = "opendesign-plugin/seedream-5.0";
+    const ratioResult = await edit(model, { ratio: "16:9" });
+    expect(ratioResult.fields.model).toBe(model);
+    expect(ratioResult.fields.size).toBe("2048x1152");
+
+    const gptModel = "opendesign-plugin/gpt-image-2";
+    const qualityResult = await edit(gptModel, { ratio: "1:1", quality: "high" });
+    expect(qualityResult.fields.model).toBe(gptModel);
+    expect(qualityResult.fields.size).toBe("1024x1024");
+    expect(qualityResult.fields.quality).toBe("high");
+    expect((await edit(gptModel, { ratio: "1:1", images: [reference, reference] })).fileNames).toHaveLength(2);
+    await expect(edit(gptModel, { ratio: "1:1", images: Array.from({ length: 6 }, () => reference) })).rejects.toThrow("最多支持 5 张参考图");
+
+    await expect(edit("other-plugin/seedream-5.0", { ratio: "16:9", images: [reference, reference] })).rejects.toThrow("最多支持 1 张参考图");
   });
 
   test("sends exact seedream and gpt profile pairs", async () => {
@@ -193,7 +240,9 @@ describe("Magpie image edit geometry", () => {
   test("rejects masks with and without references", async () => {
     const mask = { type: "binary", data: new Uint8Array([4, 5, 6]), mimeType: "image/png" };
     await expect(edit("gpt-image-2", { images: [reference], mask })).rejects.toThrow("不支持蒙版");
-    await expect(edit("gpt-image-2", { mask })).rejects.toThrow("不支持蒙版");
+    const captured: CapturedRequest[] = [];
+    await expect(imageProvider.generateImage.call(context(captured), { model: "gpt-image-2", prompt: "reference-free mask", mask })).rejects.toThrow("不支持蒙版");
+    expect(captured).toHaveLength(0);
   });
 
   test("enforces per-model reference caps", async () => {

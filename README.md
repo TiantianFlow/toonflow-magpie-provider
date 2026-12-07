@@ -68,7 +68,7 @@ An edit is a prompt plus reference images. It calls `/images/edits` as multipart
 
 ### Edit geometry
 
-OpenDesign edit profiles are `ratio@tier` pairs. The adapter sends one `size` field: a supported tier alone when no ratio is supplied, or pixel dimensions encoding a valid ratio/tier pair when a ratio is supplied. It never sends both a tier and a ratio and never sends a bare ratio without a valid pairing. It never crops a reference.
+OpenDesign edit profiles are `ratio@tier` pairs. A supplied `auto` ratio omits geometry. For known profile-bearing short or `opendesign-plugin/` ids, the adapter sends one `size` field: a supported tier alone when no ratio is supplied, or pixel dimensions encoding a valid ratio/tier pair when a ratio is supplied. Unknown model ids use conservative defaults and omit geometry. It never sends both a tier and a ratio and never crops a reference.
 
 | Model | Supported edit pairs | Unsupported Toonflow ratios |
 | --- | --- | --- |
