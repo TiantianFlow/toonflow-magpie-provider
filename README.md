@@ -121,8 +121,8 @@ A first frame is passed as `input_reference`; MAGI-2 and MiniMax H3 can also use
 | Reference model | Modes advertised | Duration | Resolutions | Ratios | Images | Notes |
 | --- | --- | --- | --- | --- | ---: | --- |
 | MiniMax H3 | `text`, `singleImage`, `startEndRequired`, `["imageReference:9"]` | 4–15s | `768P`, `2K` | `adaptive`, `21:9`, `16:9`, `4:3`, `1:1`, `3:4`, `9:16` | 9 | Text sends `seconds` and a concrete ratio; frame requests force `adaptive`; references allow all ratios. |
-| Seedance 2.0 (Reference) | `[["imageReference:9"]]` | 4–15s | `720P`, `1080P`, `4K` | `adaptive`, `16:9`, `9:16`, `1:1`, `4:3`, `3:4`, `21:9` | 9 | Reference-only; sends `seconds`. |
-| Seedance 2.5 (Reference) | `[["imageReference:9"]]` | 4–30s | `720P`, `1080P` | `adaptive`, `16:9`, `9:16`, `1:1`, `4:3`, `3:4`, `21:9` | 9 | Reference-only; sends `seconds`. |
+| Seedance 2.0 (Reference) | `["imageReference:9"]` | 4–15s | `720P`, `1080P`, `4K` | `adaptive`, `16:9`, `9:16`, `1:1`, `4:3`, `3:4`, `21:9` | 9 | Reference-only; sends `seconds`. |
+| Seedance 2.5 (Reference) | `["imageReference:9"]` | 4–30s | `720P`, `1080P` | `adaptive`, `16:9`, `9:16`, `1:1`, `4:3`, `3:4`, `21:9` | 9 | Reference-only; sends `seconds`. |
 
 **First-frame models (Seedance, Wan).** Toonflow's `singleImage` mode delivers its one still in `images[]`; the adapter sends it as the first frame (`input_reference`). More than one image is refused ("仅支持 1 张首帧图片"), and so is a last frame, because Open Design does not take one for these models. Open Design makes a first-frame video follow the frame's own aspect ratio, and Seedance rejects a fixed ratio next to a first frame (HTTP 400 `invalid_request`). When the node picked a fixed ratio such as 9:16 or 16:9, the adapter therefore sends `adaptive` (or omits `ratio` for a model that has no `adaptive` option); text-to-video keeps the chosen ratio.
 
