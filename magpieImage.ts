@@ -1,0 +1,323 @@
+// Magpie image provider for Toonflow (OpenDesign subscription image models).
+// Text prompts go to POST {baseUrl}/images/generations. With reference images the request goes to
+// POST {baseUrl}/images/edits as multipart (`image` for one reference, `image[]` for several), which
+// needs a Magpie gateway whose OpenDesign plugin serves image edits (plugin 0.1.21 or later).
+
+type MediaInput =
+  | { type: "url"; url: string; mimeType?: string; name?: string }
+  | { type: "base64"; data: string; mimeType: string; name?: string }
+  | { type: "binary"; data: Uint8Array; mimeType: string; name?: string };
+
+type MediaAsset = MediaInput & { mediaType: "image" | "video" | "audio" };
+
+type ImageRequest = {
+  model: string;
+  prompt: string;
+  images?: MediaInput[];
+  mask?: MediaInput;
+  n?: number;
+  ratio?: string;
+  size?: string;
+  quality?: string;
+  outputFormat?: string;
+  other?: Record<string, unknown>;
+};
+
+type Context = {
+  config: { apiUrl?: string; apiKey?: string };
+  signal?: AbortSignal;
+  tool: {
+    fetch: typeof globalThis.fetch;
+    errorMessage(value: unknown): string;
+  };
+};
+
+const GATEWAY_MODEL: Record<string, string> = {
+  "gpt-image-2": "opendesign-plugin/gpt-image-2",
+  "nano-banana-2": "opendesign-plugin/nano-banana-2",
+  "seedream-5.5": "opendesign-plugin/seedream-5.5",
+  "seedream-5.0": "opendesign-plugin/seedream-5.0",
+};
+
+// Reference-image limits of the OpenDesign edit endpoint (plugin 0.1.21): seedream-5.5 takes one
+// reference; the others take up to five. No model accepts a mask.
+const MAX_REFERENCES: Record<string, number> = {
+  "gpt-image-2": 5,
+  "nano-banana-2": 5,
+  "seedream-5.5": 1,
+  "seedream-5.0": 5,
+};
+const REFERENCE_MIMES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const MAX_REFERENCE_BYTES = 50 * 1024 * 1024;
+
+const SIZES = ["1024x1024", "1536x1024", "1024x1536", "1K", "2K", "4K"];
+const RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"];
+
+function normalizeBaseUrl(raw: unknown): string {
+  const value = typeof raw === "string" ? raw.trim().replace(/\/+$/, "") : "";
+  if (!value) throw new Error("请先填写 Magpie API Base URL");
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error("Magpie API Base URL 格式无效");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Magpie API Base URL 仅支持 HTTP 或 HTTPS");
+  }
+  if (parsed.username || parsed.password || parsed.hash) {
+    throw new Error("Magpie API Base URL 不能包含凭据或片段");
+  }
+  return value;
+}
+
+function normalizeApiKey(raw: unknown): string {
+  const value = typeof raw === "string" ? raw.trim().replace(/^Bearer\s+/i, "").trim() : "";
+  if (!value) throw new Error("请先填写 Magpie API Key");
+  return value;
+}
+
+function toDataUrl(input: MediaInput): string {
+  const mime = (input.mimeType || "image/png").split(";")[0].trim().toLowerCase();
+  if (input.type === "url") return input.url;
+  if (input.type === "base64") {
+    return input.data.startsWith("data:") ? input.data : `data:${mime};base64,${input.data}`;
+  }
+  return `data:${mime};base64,${Buffer.from(input.data).toString("base64")}`;
+}
+
+function normalizeMime(raw: string | undefined): string {
+  const mime = (raw || "").split(";")[0].trim().toLowerCase();
+  return mime === "image/jpg" ? "image/jpeg" : mime;
+}
+
+function extensionOf(mime: string): string {
+  return mime === "image/jpeg" ? "jpg" : mime === "image/webp" ? "webp" : "png";
+}
+
+function base64Payload(input: { data: string }): { mime: string; b64: string } {
+  const match = /^data:([^;,]+)?;base64,([\s\S]*)$/i.exec(input.data);
+  return match ? { mime: match[1] ?? "", b64: match[2] } : { mime: "", b64: input.data };
+}
+
+// Turns a Toonflow reference (url, base64 or binary) into a file part for the multipart edit request.
+type ReferenceFile = { name: string; mime: string; bytes: Uint8Array };
+
+async function referenceFile(ctx: Context, input: MediaInput, index: number): Promise<ReferenceFile> {
+  let bytes: Uint8Array;
+  let mime = normalizeMime(input.mimeType);
+  if (input.type === "binary") {
+    bytes = input.data;
+  } else if (input.type === "base64") {
+    const parsed = base64Payload(input);
+    bytes = Buffer.from(parsed.b64, "base64");
+    mime = mime || normalizeMime(parsed.mime);
+  } else {
+    if (!/^https?:\/\//i.test(input.url)) throw new Error("参考图需要 HTTP/HTTPS 地址、base64 或二进制数据");
+    const res = await ctx.tool.fetch(input.url, { signal: ctx.signal });
+    if (!res.ok) throw new Error(`下载参考图失败（HTTP ${res.status}）`);
+    bytes = new Uint8Array(await res.arrayBuffer());
+    mime = normalizeMime(res.headers.get("content-type") || "") || mime;
+  }
+  if (!bytes.byteLength) throw new Error("参考图内容为空");
+  if (bytes.byteLength > MAX_REFERENCE_BYTES) throw new Error("参考图超过 50 MiB 上限");
+  // Sniff the real type when the declared one is missing or not an accepted image type.
+  if (!REFERENCE_MIMES.has(mime)) {
+    if (bytes[0] === 0x89 && bytes[1] === 0x50) mime = "image/png";
+    else if (bytes[0] === 0xff && bytes[1] === 0xd8) mime = "image/jpeg";
+    else if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[8] === 0x57 && bytes[9] === 0x45) mime = "image/webp";
+  }
+  if (!REFERENCE_MIMES.has(mime)) throw new Error("参考图仅支持 PNG、JPEG、WebP");
+  return { name: `reference${index + 1}.${extensionOf(mime)}`, mime, bytes };
+}
+
+// Builds the multipart body by hand: the provider sandbox does not expose FormData, Blob or File.
+function multipartBody(fields: [string, string][], files: [string, ReferenceFile][]): { body: Uint8Array; contentType: string } {
+  const boundary = `----toonflow${Math.random().toString(16).slice(2)}${Date.now().toString(16)}`;
+  const chunks: Uint8Array[] = [];
+  const text = (value: string) => chunks.push(Buffer.from(value, "utf8"));
+  for (const [name, value] of fields) {
+    text(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`);
+  }
+  for (const [name, file] of files) {
+    text(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"; filename="${file.name}"\r\nContent-Type: ${file.mime}\r\n\r\n`);
+    chunks.push(file.bytes);
+    text("\r\n");
+  }
+  text(`--${boundary}--\r\n`);
+  return { body: new Uint8Array(Buffer.concat(chunks)), contentType: `multipart/form-data; boundary=${boundary}` };
+}
+
+// The edit endpoint takes the output shape in `size` only (a pixel size, a tier, or a ratio such as
+// 16:9); a standalone ratio field is dropped by the gateway. A ratio wins over a tier, because the
+// shape matters more than the tier for an edit.
+function editSize(request: ImageRequest): string | undefined {
+  const size = request.size?.trim();
+  const ratio = request.ratio?.trim();
+  if (size && /^\d+x\d+$/i.test(size)) return size;
+  if (ratio) return ratio;
+  return size || undefined;
+}
+
+async function readErrorBody(response: Response, errorMessage: (v: unknown) => string): Promise<string> {
+  const text = await response.text().catch(() => "");
+  const extracted = errorMessage(text);
+  return extracted || `HTTP ${response.status}`;
+}
+
+// Reads a generations/edits answer: b64_json or a url (downloaded), the same for both routes.
+async function readAssets(ctx: Context, res: Response): Promise<MediaAsset[]> {
+  const payload = (await res.json()) as { data?: { url?: unknown; b64_json?: unknown }[] };
+  const items = Array.isArray(payload?.data) ? payload.data : [];
+  if (!items.length) throw new Error("Magpie 图片接口未返回结果");
+  const assets: MediaAsset[] = [];
+  for (const item of items) {
+    ctx.signal?.throwIfAborted();
+    const b64 = typeof item?.b64_json === "string" ? item.b64_json.trim() : "";
+    if (b64) {
+      assets.push({ mediaType: "image", type: "binary", data: Buffer.from(b64, "base64"), mimeType: "image/png" });
+      continue;
+    }
+    const url = typeof item?.url === "string" ? item.url.trim() : "";
+    if (!url) continue;
+    const file = await ctx.tool.fetch(url, { signal: ctx.signal });
+    if (!file.ok) throw new Error(`下载生成图片失败（HTTP ${file.status}）`);
+    const rawMime = file.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() || "";
+    const mimeType = rawMime.startsWith("image/") ? rawMime : "image/png";
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!bytes.byteLength) throw new Error("下载的图片内容为空");
+    assets.push({ mediaType: "image", type: "binary", data: bytes, mimeType });
+  }
+  return assets;
+}
+
+export default {
+  id: "magpieImage",
+  label: "magpie-image",
+  version: "1.1.0",
+  readme:
+    "通过 Magpie OpenAI 兼容图片接口调用 OpenDesign 的 GPT Image 2.0、Nano Banana 2、Seedream 5.5、Seedream 5.0：文生图走 POST /v1/images/generations，带参考图时走 POST /v1/images/edits（multipart；需要 Magpie 的 OpenDesign 插件 0.1.21 及以上）。参考图上限：Seedream 5.5 为 1 张，其余 5 张；不支持蒙版。",
+  rules: [
+    {
+      type: "input",
+      field: "apiUrl",
+      title: "Magpie API Base URL",
+      value: "http://127.0.0.1:3425/v1",
+      props: { placeholder: "http://127.0.0.1:3425/v1", autocomplete: "off" },
+      validate: [{ required: true, message: "请填写 Magpie API Base URL" }],
+    },
+    {
+      type: "input",
+      field: "apiKey",
+      title: "API Key",
+      value: "",
+      props: { type: "password", showPassword: true, autocomplete: "off" },
+      validate: [{ required: true, message: "请填写 Magpie API Key" }],
+    },
+  ],
+  models: [
+    {
+      id: "seedream-5.5",
+      label: "Seedream 5.5",
+      type: "image",
+      mode: ["text", "singleImage"],
+      imageSizes: ["2K", "4K"],
+      imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"],
+    },
+    {
+      id: "nano-banana-2",
+      label: "Nano Banana 2",
+      type: "image",
+      mode: ["text", "singleImage", "multiReference"],
+      imageSizes: ["1K", "2K"],
+      imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"],
+    },
+    {
+      id: "gpt-image-2",
+      label: "GPT Image 2.0",
+      type: "image",
+      mode: ["text", "singleImage", "multiReference"],
+      imageSizes: ["1024x1024", "1536x1024", "1024x1536", "1K", "2K", "4K"],
+      imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"],
+    },
+    {
+      id: "seedream-5.0",
+      label: "Seedream 5.0",
+      type: "image",
+      mode: ["text", "singleImage", "multiReference"],
+      imageSizes: ["1K", "2K"],
+      imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"],
+    },
+  ],
+
+  async generateImage(this: Context, request: ImageRequest): Promise<MediaAsset[]> {
+    this.signal?.throwIfAborted();
+    const baseUrl = normalizeBaseUrl(this.config.apiUrl);
+    const apiKey = normalizeApiKey(this.config.apiKey);
+
+    const gatewayModel = GATEWAY_MODEL[request.model];
+    if (!gatewayModel) throw new Error(`不支持的模型：${request.model}`);
+
+    const prompt = typeof request.prompt === "string" ? request.prompt.trim() : "";
+    if (!prompt) throw new Error("请输入图片生成提示词");
+
+    const n = Number.isInteger(request.n) && request.n && request.n > 0 ? Math.min(request.n, 4) : 1;
+    const references = request.images ?? [];
+
+    if (references.length || request.mask) {
+      // Reference images: an edit. OpenDesign edits take a prompt plus references and no mask.
+      if (request.mask) throw new Error("OpenDesign 图片编辑不支持蒙版，请去掉蒙版后重试。");
+      const cap = MAX_REFERENCES[request.model] ?? 1;
+      if (references.length > cap) throw new Error(`${request.model} 最多支持 ${cap} 张参考图，当前 ${references.length} 张`);
+      const files: ReferenceFile[] = [];
+      for (let i = 0; i < references.length; i++) files.push(await referenceFile(this, references[i], i));
+      const size = editSize(request);
+      const assets: MediaAsset[] = [];
+      // An edit returns one image per request, so n > 1 means n requests.
+      for (let k = 0; k < n; k++) {
+        this.signal?.throwIfAborted();
+        const fields: [string, string][] = [["model", gatewayModel], ["prompt", prompt], ["n", "1"]];
+        if (size) fields.push(["size", size]);
+        if (request.quality) fields.push(["quality", request.quality]);
+        const form = multipartBody(fields, files.map((file): [string, ReferenceFile] => [files.length > 1 ? "image[]" : "image", file]));
+        const res = await this.tool.fetch(`${baseUrl}/images/edits`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": form.contentType, Accept: "application/json" },
+          body: form.body,
+          signal: this.signal,
+        });
+        if (!res.ok) {
+          const detail = await readErrorBody(res, this.tool.errorMessage);
+          throw new Error(`图片编辑失败（HTTP ${res.status}）：${detail}`);
+        }
+        assets.push(...(await readAssets(this, res)));
+      }
+      if (!assets.length) throw new Error("Magpie 图片结果中没有可用的图片地址");
+      return assets;
+    }
+
+    const body: Record<string, unknown> = { model: gatewayModel, prompt, n };
+    if (request.size) body.size = request.size;
+    if (request.ratio) body.ratio = request.ratio;
+    if (request.quality) body.quality = request.quality;
+    if (Object.keys(request.other ?? {}).length > 0) Object.assign(body, request.other);
+
+    const res = await this.tool.fetch(`${baseUrl}/images/generations`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: this.signal,
+    });
+    if (!res.ok) {
+      const detail = await readErrorBody(res, this.tool.errorMessage);
+      throw new Error(`图片生成失败（HTTP ${res.status}）：${detail}`);
+    }
+    const assets = await readAssets(this, res);
+    if (!assets.length) throw new Error("Magpie 图片结果中没有可用的图片地址");
+    return assets;
+  },
+};
