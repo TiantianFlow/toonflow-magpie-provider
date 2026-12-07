@@ -41,6 +41,7 @@ type VideoSpec = {
   resolutions: string[];
   ratios: string[];
   images: number;
+  videos: number;
   lastFrame: boolean;
 };
 
@@ -53,6 +54,7 @@ const VIDEO_MODELS: Record<string, VideoSpec> = {
     resolutions: ["768P", "2K"],
     ratios: ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
     images: 9,
+    videos: 3,
     lastFrame: true,
   },
   "seedance-2.0-ref": {
@@ -157,13 +159,21 @@ function normalizeApiKey(raw: unknown): string {
   return value;
 }
 
-function toDataUrl(input: MediaInput): string {
-  if (input.type === "url") throw new Error("视频参考图不支持直接传入 URL，请使用 base64 或二进制图片");
-  const mime = (input.mimeType || "image/png").split(";")[0].trim().toLowerCase();
+function toDataUrl(input: MediaInput, fallbackMime = "image/png"): string {
+  if (input.type === "url") throw new Error("视频参考素材不支持直接传入 URL，请使用 base64 或二进制素材");
+  const mime = (input.mimeType || fallbackMime).split(";")[0].trim().toLowerCase();
   if (input.type === "base64") {
     return input.data.startsWith("data:") ? input.data : `data:${mime};base64,${input.data}`;
   }
   return `data:${mime};base64,${Buffer.from(input.data).toString("base64")}`;
+}
+
+function toVideoDataUrl(input: MediaInput): string {
+  const mime = input.mimeType?.split(";")[0]?.trim().toLowerCase();
+  if (mime !== "video/mp4" && mime !== "video/quicktime") {
+    throw new Error("MiniMax H3 参考视频必须是 MP4 或 MOV");
+  }
+  return toDataUrl(input, mime);
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -209,8 +219,10 @@ function validateRatio(spec: VideoSpec, ratio: unknown, allowed?: string[]): str
   return ratio;
 }
 
-function isReferenceMode(mode: unknown, max: number): boolean {
-  return Array.isArray(mode) && mode.length === 1 && mode[0] === `imageReference:${max}`;
+function isReferenceMode(mode: unknown, spec: VideoSpec): boolean {
+  if (!Array.isArray(mode) || mode[0] !== `imageReference:${spec.images}`) return false;
+  if (mode.length === 1) return true;
+  return spec.kind === "h3" && mode.length === 2 && mode[1] === `videoReference:${spec.videos}`;
 }
 
 async function readErrorBody(response: Response, errorMessage: (v: unknown) => string): Promise<string> {
@@ -286,7 +298,7 @@ async function pollAndDownload(ctx: Context, baseUrl: string, apiKey: string, vi
 export default {
   id: "magpieVideo",
   label: "magpie-video",
-  version: "1.4.0",
+  version: "1.4.1",
   readme: "通过 Magpie OpenAI 兼容视频接口生成固定路由的视频。支持提交、轮询、下载和任务恢复。",
   rules: [
     {
@@ -311,7 +323,7 @@ export default {
       id: "minimax-h3",
       label: "MiniMax H3",
       type: "video",
-      mode: ["text", "singleImage", "startEndRequired", ["imageReference:9"]],
+      mode: ["text", "singleImage", "startEndRequired", ["imageReference:9"], ["imageReference:9", "videoReference:3"]],
       durationResolutionMap: [{ duration: [4, 15], resolution: ["768P", "2K"], ratio: ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] }],
     },
     {
@@ -374,14 +386,15 @@ export default {
     if (!spec) throw new Error(`不支持的视频模型：${request.model}`);
     const prompt = typeof request.prompt === "string" ? request.prompt.trim() : "";
     if (!prompt) throw new Error("请输入视频生成提示词");
-    if (request.videos?.length || request.audios?.length) throw new Error("视频生成不支持参考视频或参考音频");
+    if (request.audios?.length) throw new Error("视频生成不支持参考音频");
+    if (spec.kind !== "h3" && request.videos?.length) throw new Error("视频生成不支持参考视频");
     if (Object.keys(request.other ?? {}).length > 0) throw new Error("不支持额外的厂商专属参数");
     if (request.generateAudio === false && request.model === "magi-2") {
       throw new Error("MAGI-2 始终生成原生同步音频，不支持关闭 generateAudio");
     }
 
     if (spec.kind === "reference") {
-      if (!isReferenceMode(request.mode, spec.images)) {
+      if (!isReferenceMode(request.mode, spec)) {
         throw new Error(`${request.model} 只支持 ["imageReference:${spec.images}"]`);
       }
       if (request.firstFrame || request.lastFrame) throw new Error("参考视频模型不支持首帧或尾帧图片");
@@ -419,19 +432,32 @@ export default {
       const stills = request.images ?? [];
       const mode = request.mode ?? "text";
       const body: Record<string, unknown> = { model: spec.destination, prompt, seconds, resolution };
-      if (isReferenceMode(mode, spec.images)) {
+      if (isReferenceMode(mode, spec)) {
         if (request.firstFrame || request.lastFrame) throw new Error("MiniMax H3 参考视频不支持首帧或尾帧图片");
         if (stills.length < 1 || stills.length > spec.images) {
           throw new Error(`MiniMax H3 需要提交 1 到 ${spec.images} 张参考图片`);
         }
+        const videos = request.videos ?? [];
         body.ratio = validateRatio(spec, request.ratio) ?? "adaptive";
-        body.reference_images = stills.map(toDataUrl);
+        if (Array.isArray(mode) && mode.includes(`videoReference:${spec.videos}`)) {
+          if (videos.length < 1 || videos.length > spec.videos) {
+            throw new Error(`MiniMax H3 需要提交 1 到 ${spec.videos} 个参考视频`);
+          }
+          body.content = [
+            { type: "text", text: prompt },
+            ...stills.map((image) => ({ type: "image_url", image_url: { url: toDataUrl(image) }, role: "reference_image" })),
+            ...videos.map((video) => ({ type: "video_url", video_url: { url: toVideoDataUrl(video) }, role: "reference_video" })),
+          ];
+        } else {
+          body.reference_images = stills.map(toDataUrl);
+        }
       } else if (mode === "text") {
-        if (stills.length || request.firstFrame || request.lastFrame) throw new Error("MiniMax H3 文生视频不支持参考图片");
+        if (stills.length || request.videos?.length || request.firstFrame || request.lastFrame) throw new Error("MiniMax H3 文生视频不支持参考素材");
         const ratio = validateRatio(spec, request.ratio, spec.ratios.filter((value) => value !== "adaptive"));
         body.ratio = ratio ?? "16:9";
       } else if (mode === "singleImage" || mode === "startEndRequired") {
         const hasFrame = request.firstFrame || request.lastFrame;
+        if (request.videos?.length) throw new Error("MiniMax H3 帧模式不支持参考视频");
         if (stills.length && (hasFrame || mode === "startEndRequired")) {
           throw new Error("MiniMax H3 帧模式不支持参考图片");
         }

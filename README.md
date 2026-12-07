@@ -118,17 +118,17 @@ A first frame is passed as `input_reference`; MAGI-2 and MiniMax H3 can also use
 | Wan 2.7 | `text`, `singleImage` | 2–15s | 720p/1080p | adaptive, 16:9, 9:16, 1:1, 4:3, 3:4 | 1 (first frame) | unknown | First frame verified live |
 | MAGI-2 | `text`, `singleImage`, `startEndRequired`, `["imageReference:5"]` | 4–5s | 1080p | 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 5 | native synchronized | Verified live: text, 1 and 2 image references, first+last frame |
 
-| Reference model | Modes advertised | Duration | Resolutions | Ratios | Images | Notes |
-| --- | --- | --- | --- | --- | ---: | --- |
-| MiniMax H3 | `text`, `singleImage`, `startEndRequired`, `["imageReference:9"]` | 4–15s | `768P`, `2K` | `adaptive`, `21:9`, `16:9`, `4:3`, `1:1`, `3:4`, `9:16` | 9 | Text sends `seconds` and a concrete ratio; frame requests force `adaptive`; references allow all ratios. |
-| Seedance 2.0 (Reference) | `["imageReference:9"]` | 4–15s | `720P`, `1080P`, `4K` | `adaptive`, `16:9`, `9:16`, `1:1`, `4:3`, `3:4`, `21:9` | 9 | Reference-only; sends `seconds`. |
-| Seedance 2.5 (Reference) | `["imageReference:9"]` | 4–30s | `720P`, `1080P` | `adaptive`, `16:9`, `9:16`, `1:1`, `4:3`, `3:4`, `21:9` | 9 | Reference-only; sends `seconds`. |
+| Reference model | Modes advertised | Duration | Resolutions | Ratios | Images | Videos | Notes |
+| --- | --- | --- | --- | --- | ---: | ---: | --- |
+| MiniMax H3 | `text`, `singleImage`, `startEndRequired`, `["imageReference:9"]`, `["imageReference:9", "videoReference:3"]` | 4–15s | `768P`, `2K` | `adaptive`, `21:9`, `16:9`, `4:3`, `1:1`, `3:4`, `9:16` | 9 | 3 | Text sends `seconds` and a concrete ratio; frame requests force `adaptive`; image-only and mixed image/video references allow all ratios. |
+| Seedance 2.0 (Reference) | `["imageReference:9"]` | 4–15s | `720P`, `1080P`, `4K` | `adaptive`, `16:9`, `9:16`, `1:1`, `4:3`, `3:4`, `21:9` | 9 | 0 | Reference-only; sends `seconds`. |
+| Seedance 2.5 (Reference) | `["imageReference:9"]` | 4–30s | `720P`, `1080P` | `adaptive`, `16:9`, `9:16`, `1:1`, `4:3`, `3:4`, `21:9` | 9 | 0 | Reference-only; sends `seconds`. |
 
 **First-frame models (Seedance, Wan).** Toonflow's `singleImage` mode delivers its one still in `images[]`; the adapter sends it as the first frame (`input_reference`). More than one image is refused ("仅支持 1 张首帧图片"), and so is a last frame, because Open Design does not take one for these models. Open Design makes a first-frame video follow the frame's own aspect ratio, and Seedance rejects a fixed ratio next to a first frame (HTTP 400 `invalid_request`). When the node picked a fixed ratio such as 9:16 or 16:9, the adapter therefore sends `adaptive` (or omits `ratio` for a model that has no `adaptive` option); text-to-video keeps the chosen ratio.
 
 **MAGI-2.** `singleImage` and `["imageReference:5"]` send the stills as reference images; `startEndRequired` sends the first and last frame.
 
-**MiniMax H3.** Text sends `seconds` (never `duration`) and a concrete ratio, never `adaptive`. First/last-frame requests force `adaptive` and reject identical first/last bytes. Reference requests use `reference_images` in input order and cannot be mixed with frames.
+**MiniMax H3.** Text sends `seconds` (never `duration`) and a concrete ratio, never `adaptive`. First/last-frame requests force `adaptive` and reject identical first/last bytes. Image-only references send `reference_images` in input order. The mixed image/video reference mode sends `content` with explicit `reference_image` and `reference_video` roles, accepts 1–9 images and 1–3 videos, and cannot be mixed with frames. Reference videos must be base64 or binary MP4/MOV; audio is still refused because Toonflow cannot supply the audio duration this connector requires.
 
 **Cephalon Seedance reference rows.** The two extra picker rows accept only `["imageReference:9"]` and 1–9 binary/base64 images. They never accept first/last frames, videos, audio, or arbitrary `other` fields. They send `seconds`, `reference_images`, and the exact uppercase Cephalon resolution.
 
@@ -139,10 +139,10 @@ These providers can use images as references but not videos or audio. Open Desig
 What the current connector offers:
 
 - **MAGI-2:** up to 5 image references (`imageReference:5`), or a first and last frame (`startEndRequired`). Use it for "these characters/frames" prompts. It does not follow the motion of a source video.
-- **MiniMax H3:** text, first/last frame, or up to 9 image references (`imageReference:9`). Live Toonflow validation passed for one image reference at 768P and four seconds.
+- **MiniMax H3:** text, first/last frame, up to 9 image references (`imageReference:9`), or 1–9 images plus 1–3 videos in the mixed reference mode. Live Toonflow validation passed for one image reference at 768P and four seconds.
 - **Seedance 2.0/2.5 (Reference):** up to 9 image references (`imageReference:9`). Live Toonflow validation passed for one image reference at 720P, four seconds, and 16:9.
 - **Seedance 2.x and Wan 2.7:** one first-frame image (the `singleImage` mode), plus text.
-- **Video-to-video or reference-video generation:** pick a model from another Toonflow provider that declares `videoReference` modes, or connect an upstream that accepts reference videos (for example a Volcengine Ark key behind Magpie for Seedance). This repository does not add that route.
+- **Video-to-video or reference-video generation outside H3:** pick a model from another Toonflow provider that declares `videoReference` modes, or connect an upstream that accepts reference videos (for example a Volcengine Ark key behind Magpie for Seedance). Other routes in this repository do not add that capability.
 
 MAGI-2 always generates native synchronized audio; `generate_audio: false` is refused. Other plain models pass `generate_audio` through when provided. MiniMax H3 and Cephalon reference rows reject `generateAudio` because their connector route does not advertise audio control.
 

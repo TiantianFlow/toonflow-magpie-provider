@@ -35,6 +35,8 @@ function context(captured: CapturedCall[], saved?: { current: unknown }, statuse
 }
 
 const reference = { type: "binary", data: new Uint8Array([1, 2, 3]), mimeType: "image/png" };
+const videoReference = { type: "binary", data: new Uint8Array([7, 8, 9]), mimeType: "video/mp4" };
+const mixedReferenceMode = ["imageReference:9", "videoReference:3"];
 
 describe("Magpie video provider", () => {
   test("ships the complete routable video model catalogue", () => {
@@ -161,7 +163,7 @@ describe("fixed Cephalon H3 routing", () => {
     });
   });
 
-  test("submits H3 references in order and encodes dotted and :: IDs", async () => {
+  test("submits image-only H3 references in order and encodes dotted and :: IDs", async () => {
     const one: CapturedCall[] = [];
     await provider.generateVideo.call(context(one), {
       model: "minimax-h3", prompt: "p", mode: ["imageReference:9"], resolution: "768P", ratio: "adaptive", images: [reference],
@@ -187,6 +189,32 @@ describe("fixed Cephalon H3 routing", () => {
     expect(all[2].url).toBe("http://127.0.0.1:3425/v1/videos/a.b%3A%3Atask-1/content");
   });
 
+  test("accepts the captured mixed image and video H3 fixture", async () => {
+    const captured: CapturedCall[] = [];
+    const image = { type: "binary", data: new Uint8Array([1, 2, 3]), mimeType: "image/png" };
+    const video = { type: "binary", data: new Uint8Array([4, 5, 6]), mimeType: "video/mp4" };
+    const result = await provider.generateVideo.call(context(captured), {
+      model: "minimax-h3", prompt: "Match the palette of {{ref 2}} in {{ref 1}}.",
+      mode: mixedReferenceMode, duration: 4, resolution: "2K", ratio: "16:9",
+      images: [image], videos: [video],
+    });
+    expect(captured[0].body).toEqual({
+      model: "cephalon-plugin/minimax-h3",
+      prompt: "Match the palette of {{ref 2}} in {{ref 1}}.",
+      seconds: 4,
+      resolution: "2K",
+      ratio: "16:9",
+      content: [
+        { type: "text", text: "Match the palette of {{ref 2}} in {{ref 1}}." },
+        { type: "image_url", image_url: { url: `data:image/png;base64,${Buffer.from([1, 2, 3]).toString("base64")}` }, role: "reference_image" },
+        { type: "video_url", video_url: { url: `data:video/mp4;base64,${Buffer.from([4, 5, 6]).toString("base64")}` }, role: "reference_video" },
+      ],
+    });
+    expect(captured[1].url).toBe("http://127.0.0.1:3425/v1/videos/a.b%3A%3Atask-1");
+    expect(captured[2].url).toBe("http://127.0.0.1:3425/v1/videos/a.b%3A%3Atask-1/content");
+    expect(result[0]).toMatchObject({ mediaType: "video", type: "binary", mimeType: "video/mp4" });
+  });
+
   test("accepts every advertised H3 resolution and concrete text ratio", async () => {
     const captured: CapturedCall[] = [];
     for (const resolution of ["768P", "2K"] as const) {
@@ -210,19 +238,28 @@ describe("fixed Cephalon H3 routing", () => {
   });
 
   test("rejects every invalid H3 shape before fetch", async () => {
+    const nineImages = Array.from({ length: 9 }, () => reference);
+    const tenImages = Array.from({ length: 10 }, () => reference);
+    const fourVideos = Array.from({ length: 4 }, () => videoReference);
     const invalid = [
       { images: [reference] },
       { mode: "imageReference:9", images: [reference] },
-      { mode: ["imageReference:8"], images: [reference] },
-      { mode: ["imageReference:9"], images: [] },
-      { mode: ["imageReference:9"], images: Array.from({ length: 10 }, () => reference) },
-      { mode: ["imageReference:9"], images: [{ type: "url", url: "https://example.com/a.png" }] },
-      { mode: ["imageReference:9"], images: [reference], firstFrame: reference },
-      { mode: ["imageReference:9"], images: [reference], lastFrame: reference },
-      { mode: ["imageReference:9"], images: [reference], videos: [reference] },
-      { mode: ["imageReference:9"], images: [reference], audios: [reference] },
-      { mode: ["imageReference:9"], images: [reference], other: { content: [] } },
+      { mode: ["imageReference:8", "videoReference:3"], images: [reference] },
+      { mode: mixedReferenceMode, images: [], videos: [videoReference] },
+      { mode: mixedReferenceMode, images: tenImages, videos: [videoReference] },
+      { mode: mixedReferenceMode, images: nineImages, videos: fourVideos },
+      { mode: mixedReferenceMode, images: [{ type: "url", url: "https://example.com/a.png" }], videos: [videoReference] },
+      { mode: mixedReferenceMode, images: [reference], videos: [] },
+      { mode: mixedReferenceMode, images: [reference], videos: [{ type: "url", url: "https://example.com/a.mp4" }] },
+      { mode: mixedReferenceMode, images: [reference], videos: [{ ...videoReference, mimeType: "video/webm" }] },
+      { mode: mixedReferenceMode, images: [reference], videos: [videoReference], firstFrame: reference },
+      { mode: mixedReferenceMode, images: [reference], videos: [videoReference], lastFrame: reference },
+      { mode: mixedReferenceMode, images: [reference], videos: [videoReference], audios: [reference] },
+      { mode: mixedReferenceMode, images: [reference], videos: [videoReference], other: { content: [] } },
       { mode: "text", images: [reference] },
+      { mode: "text", videos: [videoReference] },
+      { mode: "singleImage", images: [reference], videos: [videoReference] },
+      { mode: "startEndRequired", firstFrame: reference, lastFrame: reference, videos: [videoReference] },
       { mode: "startEndRequired", firstFrame: reference, lastFrame: reference, resolution: "2K" },
       { mode: "singleImage", images: [reference, reference] },
       { mode: "singleImage" },
@@ -461,14 +498,16 @@ describe("advertised modes", () => {
   test("only uses mode names Toonflow's canvas recognizes", () => {
     for (const [id, list] of Object.entries(modes)) {
       for (const mode of list) {
-        const ok = typeof mode === "string" ? toonflowStringModes.includes(mode) : mode.length === 1 && /^imageReference:[1-9]\d?$/.test(mode[0]);
+        const ok = typeof mode === "string" ? toonflowStringModes.includes(mode) : mode.length === 1
+          ? /^imageReference:[1-9]\d?$/.test(mode[0])
+          : mode.length === 2 && /^imageReference:[1-9]\d?$/.test(mode[0]) && /^videoReference:[1-9]\d?$/.test(mode[1]);
         expect({ id, mode, ok }).toEqual({ id, mode, ok: true });
       }
     }
   });
 
   test("matches what each model accepts", () => {
-    expect(modes["minimax-h3"]).toEqual(["text", "singleImage", "startEndRequired", ["imageReference:9"]]);
+    expect(modes["minimax-h3"]).toEqual(["text", "singleImage", "startEndRequired", ["imageReference:9"], ["imageReference:9", "videoReference:3"]]);
     expect(modes["seedance-2.0-ref"]).toEqual([["imageReference:9"]]);
     expect(modes["seedance-2.5-ref"]).toEqual([["imageReference:9"]]);
     for (const id of ["doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115", "doubao-seedance-2-0-260128", "wan-2.7"]) {
