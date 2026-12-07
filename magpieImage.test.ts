@@ -7,7 +7,7 @@ const EDIT_PROFILES = {
   "seedream-5.0-pro": [["1K", "1:1"], ["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]],
   "nano-banana-2": [["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"], ["1K", "1:1"], ["1K", "16:9"], ["1K", "9:16"], ["1K", "4:3"], ["1K", "3:4"]],
   "nano-banana-2-lite": [["1K", "1:1"], ["1K", "16:9"], ["1K", "9:16"], ["1K", "4:3"], ["1K", "3:4"]],
-  "gpt-image-2": [["2K", "16:9"], ["1K", "1:1"], ["2K", "1:1"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]],
+  "gpt-image-2": [["1K", "1:1"], ["1K", "4:3"], ["1K", "3:4"], ["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]],
 };
 
 const UNPROFILED_MODELS = ["seedream-5.0-flash", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst"];
@@ -15,6 +15,11 @@ const TOONFLOW_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:
 const PROFILED_MODELS = Object.keys(EDIT_PROFILES);
 const ALL_MODELS = [...PROFILED_MODELS, ...UNPROFILED_MODELS];
 const RATIO_MAPPINGS = { "3:2": "4:3", "2:3": "3:4", "21:9": "16:9" };
+const EDIT_QUALITY_MODELS = {
+  "gpt-image-2": ["high", "low", "medium"],
+  "gpt-image-2.6-flare": ["high", "low", "medium"],
+  "gpt-image-2.6-sunburst": ["high", "low", "medium"],
+};
 
 type CapturedRequest = { fields: Record<string, string>; fieldNames: string[] };
 
@@ -92,13 +97,33 @@ describe("Magpie image edit geometry", () => {
     expect((await edit("seedream-5.0", { ratio: "16:9" })).fields.size).toBe("2048x1152");
     expect((await edit("seedream-5.0", { ratio: "4:3" })).fields.size).toBe("2048x1536");
     expect((await edit("gpt-image-2", { ratio: "16:9" })).fields.size).toBe("2048x1152");
-    expect((await edit("gpt-image-2", { ratio: "4:3" })).fields.size).toBe("2048x1536");
+    expect((await edit("gpt-image-2", { ratio: "4:3" })).fields.size).toBe("1024x768");
   });
 
   test("keeps GPT quality and omits unsupported edit quality", async () => {
-    for (const model of PROFILED_MODELS) {
+    for (const model of ALL_MODELS) {
       const result = await edit(model, { ratio: "4:3", quality: "high" });
-      expect(result.fields.quality).toBe(model === "gpt-image-2" ? "high" : undefined);
+      const supportedQuality = EDIT_QUALITY_MODELS[model]?.includes("high") ?? false;
+      expect(result.fields.quality).toBe(supportedQuality ? "high" : undefined);
+      if (UNPROFILED_MODELS.includes(model)) {
+        expect(result.fields).not.toHaveProperty("size");
+      }
+    }
+    const gpt = await edit("gpt-image-2", { ratio: "4:3", quality: "high" });
+    expect(gpt.fields).toMatchObject({ quality: "high", size: "1024x768" });
+    const flare = await edit("gpt-image-2.6-flare", { quality: "high" });
+    expect(flare.fields).toMatchObject({ quality: "high" });
+    expect(flare.fields).not.toHaveProperty("size");
+  });
+
+  test("rejects invalid geometry", async () => {
+    expect((await edit("seedream-5.0", { size: "1K" })).fields).not.toHaveProperty("size");
+    expect((await edit("seedream-5.0", { size: "1K", ratio: "16:9" })).fields.size).toBe("2048x1152");
+    expect((await edit("gpt-image-2", { size: "1K", ratio: "16:9" })).fields.size).toBe("2048x1152");
+    for (const model of ALL_MODELS) {
+      const invalid = await edit(model, { size: "4K" });
+      const geometry = invalid.fieldNames.filter((name) => name === "size" || name === "editRatio");
+      expect(geometry).toHaveLength(0);
     }
   });
 
@@ -107,21 +132,24 @@ describe("Magpie image edit geometry", () => {
       const combined = await edit(model, { ratio: "3:2", size: "2K", quality: "high" });
       const geometryNames = combined.fieldNames.filter((name) => name === "size" || name === "editRatio");
       expect(geometryNames).toHaveLength(UNPROFILED_MODELS.includes(model) ? 0 : 1);
-      expect(combined.fields.quality).toBe(model === "gpt-image-2" ? "high" : undefined);
+      expect(combined.fields.quality).toBe(EDIT_QUALITY_MODELS[model]?.includes("high") ? "high" : undefined);
       if (UNPROFILED_MODELS.includes(model)) {
         expect(combined.fields).not.toHaveProperty("size");
-        expect(combined.fields).not.toHaveProperty("quality");
+        expect(combined.fields.quality).toBe(model === "seedream-5.0-flash" ? undefined : "high");
       }
     }
     const profiled = await edit("gpt-image-2", { ratio: "3:2", size: "2K", quality: "high" });
     expect(profiled.fields).toEqual({ model: "opendesign-plugin/gpt-image-2", prompt: "edit this image", n: "1", size: "2048x1536", quality: "high" });
   });
 
-  test("unprofiled models omit edit geometry and quality", async () => {
-    for (const model of UNPROFILED_MODELS) {
+  test("unprofiled models omit geometry and use supported quality only", async () => {
+    const flash = await edit("seedream-5.0-flash", { ratio: "16:9", size: "2K", quality: "high" });
+    expect(flash.fields).not.toHaveProperty("size");
+    expect(flash.fields).not.toHaveProperty("quality");
+    for (const model of ["gpt-image-2.6-flare", "gpt-image-2.6-sunburst"]) {
       const result = await edit(model, { ratio: "16:9", size: "2K", quality: "high" });
       expect(result.fields).not.toHaveProperty("size");
-      expect(result.fields).not.toHaveProperty("quality");
+      expect(result.fields.quality).toBe("high");
     }
   });
 });

@@ -68,11 +68,13 @@ const EDIT_PROFILES: Record<string, [string, string][]> = {
   "seedream-5.0-pro": [["1K", "1:1"], ["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]],
   "nano-banana-2": [["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"], ["1K", "1:1"], ["1K", "16:9"], ["1K", "9:16"], ["1K", "4:3"], ["1K", "3:4"]],
   "nano-banana-2-lite": [["1K", "1:1"], ["1K", "16:9"], ["1K", "9:16"], ["1K", "4:3"], ["1K", "3:4"]],
-  "gpt-image-2": [["2K", "16:9"], ["1K", "1:1"], ["2K", "1:1"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]]
+  "gpt-image-2": [["1K", "1:1"], ["1K", "4:3"], ["1K", "3:4"], ["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]]
 };
 
 const EDIT_QUALITY_MODELS: Record<string, string[]> = {
   "gpt-image-2": ["high", "low", "medium"],
+  "gpt-image-2.6-flare": ["high", "low", "medium"],
+  "gpt-image-2.6-sunburst": ["high", "low", "medium"],
 };
 
 function normalizeBaseUrl(raw: unknown): string {
@@ -217,7 +219,7 @@ function editSize(request: ImageRequest): string | undefined {
   }
 
   if (requestedSize && profiles.some(([tier]) => tier === requestedSize)) return requestedSize;
-  return editDimensions(profiles[0]);
+  return undefined;
 }
 
 function editDimensions([tier, ratio]: [string, string]): string {

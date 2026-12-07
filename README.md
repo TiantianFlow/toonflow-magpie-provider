@@ -32,7 +32,7 @@ Image edits (a prompt plus one or more reference images) go to `POST /v1/images/
 
 ## Image edit geometry
 
-Magpie OpenDesign edits accept only model-specific ratio/tier profiles. The connector sends one `size` field: a standalone supported tier when no ratio is requested, or pixel dimensions that encode the supported ratio/tier pair when a ratio is requested. For models without an edit profile, it omits edit geometry and quality. Seedream 5.5 edits are square-only; use Seedream 5.0, Nano Banana 2, or GPT Image 2 for non-square edits. The output ratio can differ from the requested ratio when it is mapped.
+Magpie OpenDesign edits accept only model-specific ratio/tier profiles. The connector sends one `size` field: a standalone supported tier when no ratio is requested, or pixel dimensions that encode the supported ratio/tier pair when a ratio is requested. For models without an edit profile, it omits edit geometry; GPT Image 2.6 Flare and Sunburst can still send supported quality, while Seedream 5.0 Flash omits quality. Seedream 5.5 edits are square-only; use Seedream 5.0, Nano Banana 2, or GPT Image 2 for non-square edits. The output ratio can differ from the requested ratio when it is mapped.
 
 | Model | Edit profiles | Unsupported Toonflow ratios |
 | --- | --- | --- |
@@ -43,7 +43,7 @@ Magpie OpenDesign edits accept only model-specific ratio/tier profiles. The conn
 | Nano Banana 2 | `1K` and `2K`: `1:1`, `16:9`, `9:16`, `4:3`, `3:4` | `3:2` → `4:3`, `2:3` → `3:4`, `21:9` → `16:9` |
 | Nano Banana 2 Lite | `1K`: `1:1`, `16:9`, `9:16`, `4:3`, `3:4` | `3:2` → `4:3`, `2:3` → `3:4`, `21:9` → `16:9` |
 | GPT Image 2 | `1K`: `1:1`, `4:3`, `3:4`; `2K`: `1:1`, `16:9`, `9:16`, `4:3`, `3:4` | `3:2` → `4:3`, `2:3` → `3:4`, `21:9` → `16:9` |
-| GPT Image 2.6 Flare / Sunburst | none | no geometry or quality is sent |
+| GPT Image 2.6 Flare / Sunburst | none | no geometry is sent; supported quality is kept |
 
 Reference-image limits for image edits: Seedream 5.5 accepts 1; Seedream 5.0 family and Nano Banana 2 family accept up to 5 except Seedream 5.0 Flash (10); GPT Image 2 accepts up to 5; GPT Image 2.6 Flare and Sunburst accept up to 16. Masks are not supported. MAGI-2 supports 4 or 5 second 1080p clips with native audio, and up to 5 reference images.
 
