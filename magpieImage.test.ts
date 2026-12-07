@@ -15,6 +15,7 @@ const TOONFLOW_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:
 const PROFILED_MODELS = Object.keys(EDIT_PROFILES);
 const ALL_MODELS = [...PROFILED_MODELS, ...UNPROFILED_MODELS];
 const RATIO_MAPPINGS = { "3:2": "4:3", "2:3": "3:4", "21:9": "16:9" };
+const reference = { type: "binary", data: new Uint8Array([1, 2, 3]), mimeType: "image/png" };
 const EDIT_QUALITY_MODELS = {
   "gpt-image-2": ["high", "low", "medium"],
   "gpt-image-2.6-flare": ["high", "low", "medium"],
@@ -187,6 +188,17 @@ describe("Magpie image edit geometry", () => {
     expect(multi.fileNames).toEqual(["image[]", "image[]"]);
     expect(multi.fields.n).toBe("1");
     await expect(edit("gateway/unknown-model", { images: [reference, reference] })).rejects.toThrow("最多支持 1 张参考图");
+  });
+
+  test("rejects masks with and without references", async () => {
+    const mask = { type: "binary", data: new Uint8Array([4, 5, 6]), mimeType: "image/png" };
+    await expect(edit("gpt-image-2", { images: [reference], mask })).rejects.toThrow("不支持蒙版");
+    await expect(edit("gpt-image-2", { mask })).rejects.toThrow("不支持蒙版");
+  });
+
+  test("enforces per-model reference caps", async () => {
+    await expect(edit("seedream-5.5", { images: [reference, reference] })).rejects.toThrow("最多支持 1 张参考图");
+    await expect(edit("gpt-image-2", { images: Array.from({ length: 6 }, () => reference) })).rejects.toThrow("最多支持 5 张参考图");
   });
 
   test("unprofiled models omit geometry and use supported quality only", async () => {

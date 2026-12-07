@@ -1,7 +1,7 @@
 // Magpie image provider for Toonflow (OpenDesign subscription image models).
 // Text prompts go to POST {baseUrl}/images/generations. With reference images the request goes to
 // POST {baseUrl}/images/edits as multipart (`image` for one reference, `image[]` for several), which
-// needs a Magpie gateway whose OpenDesign plugin serves image edits (plugin 0.1.21 or later).
+// needs a Magpie gateway whose OpenDesign plugin serves image edits (plugin 0.1.22 or later).
 
 type MediaInput =
   | { type: "url"; url: string; mimeType?: string; name?: string }
@@ -32,7 +32,7 @@ type Context = {
   };
 };
 
-// Reference-image limits of the OpenDesign edit endpoint (plugin 0.1.21). No model accepts a mask.
+// Reference-image limits of the OpenDesign edit endpoint (plugin 0.1.22). No model accepts a mask.
 const MAX_REFERENCES: Record<string, number> = {
   "gpt-image-2": 5,
   "gpt-image-2.6-flare": 16,
