@@ -93,9 +93,9 @@ Video requests call `POST /videos`, poll `GET /videos/{id}`, and download `GET /
 
 | Toonflow model | Magpie destination | Modes |
 | --- | --- | --- |
-| `minimax-h3` | `cephalon-plugin/minimax-h3` | text, first/last frame, up to 9 references |
-| `seedance-2.0-ref` | `cephalon-plugin/seedance-2.0` | up to 9 references only |
-| `seedance-2.5-ref` | `cephalon-plugin/seedance-2.5` | up to 9 references only |
+| `minimax-h3` | `cephalon/minimax-h3` | text, first/last frame, up to 9 references |
+| `seedance-2.0-ref` | `cephalon/seedance-2.0` | up to 9 references only |
+| `seedance-2.5-ref` | `cephalon/seedance-2.5` | up to 9 references only |
 | `doubao-seedance-2-5-260628` | `opendesign-plugin/doubao-seedance-2-5-260628` | text, single image |
 | `doubao-seedance-2-5-flash-261115` | `opendesign-plugin/doubao-seedance-2-5-flash-261115` | text, single image |
 | `doubao-seedance-2-0-260128` | `opendesign-plugin/doubao-seedance-2-0-260128` | text, single image |

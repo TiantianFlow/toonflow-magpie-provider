@@ -48,7 +48,7 @@ type VideoSpec = {
 const VIDEO_MODELS: Record<string, VideoSpec> = {
   "minimax-h3": {
     kind: "h3",
-    destination: "cephalon-plugin/minimax-h3",
+    destination: "cephalon/minimax-h3",
     min: 4,
     max: 15,
     resolutions: ["768P", "2K"],
@@ -59,7 +59,7 @@ const VIDEO_MODELS: Record<string, VideoSpec> = {
   },
   "seedance-2.0-ref": {
     kind: "reference",
-    destination: "cephalon-plugin/seedance-2.0",
+    destination: "cephalon/seedance-2.0",
     min: 4,
     max: 15,
     resolutions: ["720P", "1080P", "4K"],
@@ -69,7 +69,7 @@ const VIDEO_MODELS: Record<string, VideoSpec> = {
   },
   "seedance-2.5-ref": {
     kind: "reference",
-    destination: "cephalon-plugin/seedance-2.5",
+    destination: "cephalon/seedance-2.5",
     min: 4,
     max: 30,
     resolutions: ["720P", "1080P"],

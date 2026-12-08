@@ -125,7 +125,7 @@ describe("fixed Cephalon H3 routing", () => {
       model: "minimax-h3", prompt: "p", mode: "text", duration: 4, resolution: "768P", ratio: "21:9",
     });
     expect(text[0].body).toEqual({
-      model: "cephalon-plugin/minimax-h3", prompt: "p", seconds: 4, resolution: "768P", ratio: "21:9",
+      model: "cephalon/minimax-h3", prompt: "p", seconds: 4, resolution: "768P", ratio: "21:9",
     });
 
     const single: CapturedCall[] = [];
@@ -133,7 +133,7 @@ describe("fixed Cephalon H3 routing", () => {
       model: "minimax-h3", prompt: "p", mode: "singleImage", duration: 5, resolution: "2K", firstFrame: reference,
     });
     expect(single[0].body).toEqual({
-      model: "cephalon-plugin/minimax-h3", prompt: "p", seconds: 5, resolution: "2K", ratio: "adaptive",
+      model: "cephalon/minimax-h3", prompt: "p", seconds: 5, resolution: "2K", ratio: "adaptive",
       input_reference: expect.stringMatching(/^data:image\/png;base64,/),
     });
 
@@ -142,7 +142,7 @@ describe("fixed Cephalon H3 routing", () => {
       model: "minimax-h3", prompt: "p", mode: "singleImage", duration: 5, resolution: "2K", images: [reference],
     });
     expect(canvasStill[0].body).toEqual({
-      model: "cephalon-plugin/minimax-h3", prompt: "p", seconds: 5, resolution: "2K", ratio: "adaptive",
+      model: "cephalon/minimax-h3", prompt: "p", seconds: 5, resolution: "2K", ratio: "adaptive",
       input_reference: expect.stringMatching(/^data:image\/png;base64,/),
     });
 
@@ -151,7 +151,7 @@ describe("fixed Cephalon H3 routing", () => {
       model: "minimax-h3", prompt: "p", mode: "singleImage", resolution: "2K", lastFrame: reference,
     });
     expect(endFrame[0].body).toEqual({
-      model: "cephalon-plugin/minimax-h3", prompt: "p", seconds: 5, resolution: "2K", ratio: "adaptive",
+      model: "cephalon/minimax-h3", prompt: "p", seconds: 5, resolution: "2K", ratio: "adaptive",
       last_frame: expect.stringMatching(/^data:image\/png;base64,/),
     });
 
@@ -161,7 +161,7 @@ describe("fixed Cephalon H3 routing", () => {
       model: "minimax-h3", prompt: "p", mode: "startEndRequired", resolution: "2K", firstFrame: reference, lastFrame: otherReference,
     });
     expect(pair[0].body).toEqual({
-      model: "cephalon-plugin/minimax-h3", prompt: "p", seconds: 5, resolution: "2K", ratio: "adaptive",
+      model: "cephalon/minimax-h3", prompt: "p", seconds: 5, resolution: "2K", ratio: "adaptive",
       input_reference: expect.stringMatching(/^data:image\/png;base64,/),
       last_frame: expect.stringMatching(/^data:image\/png;base64,/),
     });
@@ -173,7 +173,7 @@ describe("fixed Cephalon H3 routing", () => {
       model: "minimax-h3", prompt: "p", mode: ["imageReference:9"], resolution: "768P", ratio: "adaptive", images: [reference],
     });
     expect(one[0].body).toEqual({
-      model: "cephalon-plugin/minimax-h3", prompt: "p", seconds: 5, resolution: "768P", ratio: "adaptive",
+      model: "cephalon/minimax-h3", prompt: "p", seconds: 5, resolution: "768P", ratio: "adaptive",
       reference_images: [expect.stringMatching(/^data:image\/png;base64,/)],
     });
 
@@ -184,7 +184,7 @@ describe("fixed Cephalon H3 routing", () => {
     });
     const body = all[0].body as { reference_images: string[] };
     expect(body).toEqual({
-      model: "cephalon-plugin/minimax-h3", prompt: "p", seconds: 5, resolution: "2K", ratio: "adaptive",
+      model: "cephalon/minimax-h3", prompt: "p", seconds: 5, resolution: "2K", ratio: "adaptive",
       reference_images: expect.arrayContaining([expect.stringMatching(/^data:image\/png;base64,/)]),
     });
     expect(body.reference_images).toHaveLength(9);
@@ -203,7 +203,7 @@ describe("fixed Cephalon H3 routing", () => {
       images: [image], videos: [video],
     });
     expect(captured[0].body).toEqual({
-      model: "cephalon-plugin/minimax-h3",
+      model: "cephalon/minimax-h3",
       prompt: "Match the palette of {{ref 2}} in {{ref 1}}.",
       seconds: 4,
       resolution: "2K",
@@ -393,8 +393,8 @@ describe("fixed Cephalon H3 routing", () => {
 describe("fixed Cephalon Seedance reference routing", () => {
   test("maps reference IDs only to Cephalon and submits seconds with reference images", async () => {
     for (const [model, destination, duration, resolution] of [
-      ["seedance-2.0-ref", "cephalon-plugin/seedance-2.0", 15, "4K"],
-      ["seedance-2.5-ref", "cephalon-plugin/seedance-2.5", 30, "1080P"],
+      ["seedance-2.0-ref", "cephalon/seedance-2.0", 15, "4K"],
+      ["seedance-2.5-ref", "cephalon/seedance-2.5", 30, "1080P"],
     ] as const) {
       const captured: CapturedCall[] = [];
       await provider.generateVideo.call(context(captured), {
