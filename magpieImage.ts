@@ -39,6 +39,8 @@ const MAX_REFERENCES: Record<string, number> = {
   "gpt-image-2.6-sunburst": 16,
   "nano-banana-2": 5,
   "nano-banana-2-lite": 5,
+  "nano-banana-3": 5,
+  "nano-banana-3-lite": 5,
   "seedream-5.5": 1,
   "seedream-5.0": 5,
   "seedream-5.0-pro": 5,
@@ -53,6 +55,8 @@ const EDIT_PROFILES: Record<string, [string, string][]> = {
   "seedream-5.0-pro": [["1K", "1:1"], ["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]],
   "nano-banana-2": [["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"], ["1K", "1:1"], ["1K", "16:9"], ["1K", "9:16"], ["1K", "4:3"], ["1K", "3:4"]],
   "nano-banana-2-lite": [["1K", "1:1"], ["1K", "16:9"], ["1K", "9:16"], ["1K", "4:3"], ["1K", "3:4"]],
+  "nano-banana-3": [["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]],
+  "nano-banana-3-lite": [["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]],
   "gpt-image-2": [["1K", "1:1"], ["1K", "4:3"], ["1K", "3:4"], ["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]]
 };
 
@@ -86,6 +90,20 @@ const EDIT_DEFAULT_PAIRS: Record<string, Record<string, [string, string]>> = {
     "4:3": ["1K", "4:3"],
     "3:4": ["1K", "3:4"],
   },
+  "nano-banana-3": {
+    "1:1": ["2K", "1:1"],
+    "16:9": ["2K", "16:9"],
+    "9:16": ["2K", "9:16"],
+    "4:3": ["2K", "4:3"],
+    "3:4": ["2K", "3:4"],
+  },
+  "nano-banana-3-lite": {
+    "1:1": ["2K", "1:1"],
+    "16:9": ["2K", "16:9"],
+    "9:16": ["2K", "9:16"],
+    "4:3": ["2K", "4:3"],
+    "3:4": ["2K", "3:4"],
+  },
   "gpt-image-2": {
     "1:1": ["1K", "1:1"],
     "4:3": ["1K", "4:3"],
@@ -100,6 +118,13 @@ const EDIT_QUALITY_MODELS: Record<string, string[]> = {
   "gpt-image-2.6-flare": ["high", "low", "medium"],
   "gpt-image-2.6-sunburst": ["high", "low", "medium"],
 };
+
+// OpenDesign rejects text-only requests for these models (HTTP 400 on every size/ratio tried), but edits work.
+const EDIT_ONLY_MODELS = new Set(["nano-banana-3"]);
+
+// These models ignore `ratio` on text-to-image but honour a pixel `size` (snapped to a multiple of 32), so a ratio
+// plus tier is sent as pixel dimensions instead.
+const PIXEL_TEXT_MODELS = new Set(["nano-banana-3-lite"]);
 
 function normalizeBaseUrl(raw: unknown): string {
   const value = typeof raw === "string" ? raw.trim().replace(/\/+$/, "") : "";
@@ -274,6 +299,15 @@ function editQuality(request: ImageRequest): string | undefined {
   return quality && EDIT_QUALITY_MODELS[capabilityModel(request.model)]?.includes(quality) ? quality : undefined;
 }
 
+function textPixelSize(request: ImageRequest): string | undefined {
+  const size = request.size?.trim();
+  const ratio = request.ratio?.trim();
+  if (size && /^\d+x\d+$/i.test(size)) return size.toLowerCase();
+  const tier = size && /^(1K|2K)$/i.test(size) ? size.toUpperCase() : "1K";
+  if (ratio && ratio.toLowerCase() !== "auto" && editAspect(ratio) !== undefined) return editDimensions([tier, ratio]);
+  return size ? editDimensions([tier, "1:1"]) : undefined;
+}
+
 async function readErrorBody(response: Response, errorMessage: (v: unknown) => string): Promise<string> {
   const text = await response.text().catch(() => "");
   const extracted = errorMessage(text);
@@ -309,7 +343,7 @@ async function readAssets(ctx: Context, res: Response): Promise<MediaAsset[]> {
 export default {
   id: "magpieImage",
   label: "magpie-image",
-  version: "1.2.0",
+  version: "1.3.0",
   readme:
     "通过 Magpie OpenAI 兼容图片接口调用 OpenDesign 图片模型：文生图走 POST /v1/images/generations，带参考图时走 POST /v1/images/edits（multipart）。不支持蒙版。",
   rules: [
@@ -377,6 +411,22 @@ export default {
       type: "image",
       mode: ["text", "singleImage", "multiReference"],
       imageSizes: ["1K"],
+      imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4"],
+    },
+    {
+      id: "nano-banana-3",
+      label: "Nano Banana 3",
+      type: "image",
+      mode: ["singleImage", "multiReference"],
+      imageSizes: ["2K"],
+      imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4"],
+    },
+    {
+      id: "nano-banana-3-lite",
+      label: "Nano Banana 3 Lite",
+      type: "image",
+      mode: ["text", "singleImage", "multiReference"],
+      imageSizes: ["1K", "2K"],
       imageRatios: ["1:1", "16:9", "9:16", "4:3", "3:4"],
     },
     {
@@ -451,9 +501,18 @@ export default {
       return assets;
     }
 
+    const capability = capabilityModel(request.model);
+    if (EDIT_ONLY_MODELS.has(capability)) {
+      throw new Error(`${request.model} 暂不支持纯文生图（OpenDesign 对该模型的文生图请求返回 400），请添加参考图做图片编辑，或改用 nano-banana-3-lite。`);
+    }
     const body: Record<string, unknown> = { model: gateway, prompt, n };
-    if (request.size) body.size = request.size;
-    if (request.ratio) body.ratio = request.ratio;
+    if (PIXEL_TEXT_MODELS.has(capability)) {
+      const pixels = textPixelSize(request);
+      if (pixels) body.size = pixels;
+    } else {
+      if (request.size) body.size = request.size;
+      if (request.ratio) body.ratio = request.ratio;
+    }
     if (request.quality) body.quality = request.quality;
     if (Object.keys(request.other ?? {}).length > 0) Object.assign(body, request.other);
 

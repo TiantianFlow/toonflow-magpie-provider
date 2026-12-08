@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 1.5.0 - 2026-12-08
+
+### Added
+
+- Add Nano Banana 3 (image edit only; OpenDesign rejects its text-to-image) and Nano Banana 3 Lite (text-to-image and edit) with `2K`-only edit profiles for five ratios and a five-reference cap.
+
+### Changed
+
+- Send Nano Banana 3 Lite text-to-image geometry as a pixel `size`, because OpenDesign ignores `ratio` for it.
+- Refuse reference-free Nano Banana 3 requests locally with an explanatory error.
+
 ## 1.4.1 - 2026-12-07
 
 ### Added

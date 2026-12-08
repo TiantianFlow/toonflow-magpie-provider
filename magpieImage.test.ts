@@ -7,6 +7,8 @@ const EDIT_PROFILES = {
   "seedream-5.0-pro": [["1K", "1:1"], ["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]],
   "nano-banana-2": [["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"], ["1K", "1:1"], ["1K", "16:9"], ["1K", "9:16"], ["1K", "4:3"], ["1K", "3:4"]],
   "nano-banana-2-lite": [["1K", "1:1"], ["1K", "16:9"], ["1K", "9:16"], ["1K", "4:3"], ["1K", "3:4"]],
+  "nano-banana-3": [["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]],
+  "nano-banana-3-lite": [["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]],
   "gpt-image-2": [["1K", "1:1"], ["1K", "4:3"], ["1K", "3:4"], ["2K", "1:1"], ["2K", "16:9"], ["2K", "9:16"], ["2K", "4:3"], ["2K", "3:4"]],
 };
 
@@ -16,6 +18,8 @@ const EDIT_DEFAULT_PAIRS = {
   "seedream-5.0-pro": { "1:1": ["2K", "1:1"], "16:9": ["2K", "16:9"], "9:16": ["2K", "9:16"], "4:3": ["2K", "4:3"], "3:4": ["2K", "3:4"] },
   "nano-banana-2": { "1:1": ["2K", "1:1"], "16:9": ["2K", "16:9"], "9:16": ["2K", "9:16"], "4:3": ["2K", "4:3"], "3:4": ["2K", "3:4"] },
   "nano-banana-2-lite": { "1:1": ["1K", "1:1"], "16:9": ["1K", "16:9"], "9:16": ["1K", "9:16"], "4:3": ["1K", "4:3"], "3:4": ["1K", "3:4"] },
+  "nano-banana-3": { "1:1": ["2K", "1:1"], "16:9": ["2K", "16:9"], "9:16": ["2K", "9:16"], "4:3": ["2K", "4:3"], "3:4": ["2K", "3:4"] },
+  "nano-banana-3-lite": { "1:1": ["2K", "1:1"], "16:9": ["2K", "16:9"], "9:16": ["2K", "9:16"], "4:3": ["2K", "4:3"], "3:4": ["2K", "3:4"] },
   "gpt-image-2": { "1:1": ["1K", "1:1"], "4:3": ["1K", "4:3"], "3:4": ["1K", "3:4"], "16:9": ["2K", "16:9"], "9:16": ["2K", "9:16"] },
 };
 
@@ -102,6 +106,8 @@ describe("Magpie image edit geometry", () => {
       "seedream-5.0-flash",
       "nano-banana-2",
       "nano-banana-2-lite",
+      "nano-banana-3",
+      "nano-banana-3-lite",
       "gpt-image-2",
       "gpt-image-2.6-flare",
       "gpt-image-2.6-sunburst",
@@ -149,6 +155,43 @@ describe("Magpie image edit geometry", () => {
       }
     }
     expect((await edit("seedream-5.0-pro", { ratio: "1:1" })).fields.size).toBe("2048x2048");
+  });
+
+  test("Nano Banana 3 is edit-only and Nano Banana 3 Lite does text and edit", async () => {
+    const byId = Object.fromEntries(imageProvider.models.map((model) => [model.id, model]));
+    expect(byId["nano-banana-3"].mode).toEqual(["singleImage", "multiReference"]);
+    expect(byId["nano-banana-3-lite"].mode).toEqual(["text", "singleImage", "multiReference"]);
+
+    const captured: CapturedRequest[] = [];
+    await expect(imageProvider.generateImage.call(context(captured), { model: "nano-banana-3", prompt: "no reference", ratio: "1:1" })).rejects.toThrow("暂不支持纯文生图");
+    await expect(imageProvider.generateImage.call(context(captured), { model: "opendesign-plugin/nano-banana-3", prompt: "no reference" })).rejects.toThrow("暂不支持纯文生图");
+    expect(captured).toHaveLength(0);
+
+    expect((await edit("nano-banana-3", { ratio: "16:9" })).fields.size).toBe("2048x1152");
+    expect((await edit("nano-banana-3", { ratio: "3:2", size: "1K" })).fields.size).toBe("2048x1536");
+    expect((await edit("nano-banana-3-lite", { ratio: "9:16" })).fields.size).toBe("1152x2048");
+    expect((await edit("nano-banana-3-lite", { ratio: "21:9" })).fields.size).toBe("2048x1152");
+    expect((await edit("nano-banana-3-lite", { images: [reference, reference, reference, reference, reference] })).fileNames).toHaveLength(5);
+    await expect(edit("nano-banana-3-lite", { images: Array.from({ length: 6 }, () => reference) })).rejects.toThrow("最多支持 5 张参考图");
+  });
+
+  test("Nano Banana 3 Lite text-to-image sends pixel sizes because OpenDesign ignores ratio", async () => {
+    const generate = async (request: Record<string, unknown>) => {
+      const captured: CapturedRequest[] = [];
+      await imageProvider.generateImage.call(context(captured), { model: "nano-banana-3-lite", prompt: "make a picture", ...request });
+      expect(captured).toHaveLength(1);
+      return captured[0].body as Record<string, unknown>;
+    };
+    expect(await generate({})).toEqual({ model: "opendesign-plugin/nano-banana-3-lite", prompt: "make a picture", n: 1 });
+    expect((await generate({ ratio: "16:9" })).size).toBe("1024x576");
+    expect((await generate({ ratio: "16:9", size: "2K" })).size).toBe("2048x1152");
+    expect((await generate({ ratio: "9:16", size: "1K" })).size).toBe("576x1024");
+    expect((await generate({ ratio: "3:4", size: "2K" })).size).toBe("1536x2048");
+    expect((await generate({ ratio: "21:9", size: "2K" })).size).toBe("2048x878");
+    expect((await generate({ size: "2K" })).size).toBe("2048x2048");
+    expect((await generate({ size: "1024x768" })).size).toBe("1024x768");
+    expect(await generate({ ratio: "16:9" })).not.toHaveProperty("ratio");
+    expect(await generate({ ratio: "auto" })).not.toHaveProperty("size");
   });
 
   test("treats auto as no requested edit geometry", async () => {

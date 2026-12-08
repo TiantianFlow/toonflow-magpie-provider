@@ -54,6 +54,8 @@ The adapters do not set `modelsUrl`. Toonflow's refresh behavior replaces all mo
 | `seedream-5.0-flash` | text, images | 10 | `1K`, `1.5K`, `2K` | none for edits | Catalogue-only |
 | `nano-banana-2` | text, images | 5 | `1K`, `2K` | `1:1`, `16:9`, `9:16`, `4:3`, `3:4` | Maintainer-verified |
 | `nano-banana-2-lite` | text, images | 5 | `1K` | `1:1`, `16:9`, `9:16`, `4:3`, `3:4` | Catalogue-only |
+| `nano-banana-3` | images (edit only) | 5 | `2K` (edits) | `1:1`, `16:9`, `9:16`, `4:3`, `3:4` | Maintainer-verified (edit); text-to-image returns HTTP 400 upstream |
+| `nano-banana-3-lite` | text, images | 5 | text `1K`, `2K`; edits `2K` | `1:1`, `16:9`, `9:16`, `4:3`, `3:4` | Maintainer-verified |
 | `gpt-image-2` | text, images | 5 | `1K`, `2K` | `1:1`, `4:3`, `3:4`, `16:9`, `9:16` | Maintainer-verified |
 | `gpt-image-2.6-flare` | text, images | 16 | `1K` | none for edits | Catalogue-only, live-unconfirmed |
 | `gpt-image-2.6-sunburst` | text, images | 16 | `1K` | none for edits | Catalogue-only, live-unconfirmed |
@@ -68,6 +70,8 @@ An edit is a prompt plus reference images. It calls `/images/edits` as multipart
 
 Text-only requests forward `size` and `ratio` to OpenDesign unchanged. In live checks, Seedream 5.0 text-to-image needs a size tier of `2K` (a request with no size or `1K` returned HTTP 400), and the OpenDesign text endpoint did not honor `ratio` for Seedream 5.0 or Nano Banana 2 (outputs came back square or at the model's default shape). Seedream 5.5, Nano Banana 2, and GPT Image 2 generated with no size. Reference edits are not affected: the adapter resolves their geometry itself, as described below.
 
+Nano Banana 3 text-to-image is rejected upstream by OpenDesign (HTTP 400 for every size/ratio tried), so the adapter lists it for image modes only and refuses a reference-free request locally. Nano Banana 3 Lite text-to-image ignores `ratio`, so the adapter converts ratio plus tier (`1K` = 1024 px long side, `2K` = 2048 px) into a pixel `size`; OpenDesign snaps it to a multiple of 32. Output sizes of Nano Banana 3 edits can exceed the request (a 16:9 request returned 2816x1584).
+
 ### Edit geometry
 
 OpenDesign edit profiles are `ratio@tier` pairs. A supplied `auto` ratio omits geometry. For known profile-bearing short or `opendesign-plugin/` ids, the adapter sends one `size` field: a supported tier alone when no ratio is supplied, or pixel dimensions encoding a valid ratio/tier pair when a ratio is supplied. Unknown model ids use conservative defaults and omit geometry. It never sends both a tier and a ratio and never crops a reference.
@@ -80,6 +84,7 @@ OpenDesign edit profiles are `ratio@tier` pairs. A supplied `auto` ratio omits g
 | Seedream 5.0 Flash | none | no geometry or quality |
 | Nano Banana 2 | five ratios at `1K` and `2K` | `3:2` → `4:3`, `2:3` → `3:4`, `21:9` → `16:9` |
 | Nano Banana 2 Lite | five ratios at `1K` | `3:2` → `4:3`, `2:3` → `3:4`, `21:9` → `16:9` |
+| Nano Banana 3 / 3 Lite | five ratios at `2K` only (`1K` pixel sizes are rejected) | `3:2` → `4:3`, `2:3` → `3:4`, `21:9` → `16:9`; a `1K` request is sent at `2K` |
 | GPT Image 2 | `1:1`, `4:3`, `3:4` at `1K`; five ratios at `2K` | `3:2` → `4:3`, `2:3` → `3:4`, `21:9` → `16:9` |
 | GPT Image 2.6 Flare / Sunburst | none | no geometry; supported quality is kept |
 
