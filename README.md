@@ -102,7 +102,7 @@ Video requests call `POST /videos`, poll `GET /videos/{id}`, and download `GET /
 | `wan-2.7` | `opendesign-plugin/wan-2.7` | text, single image |
 | `magi-2` | `opendesign-plugin/magi-2` | text, single image, start/end, up to 5 references |
 
-The connector validates model, mode, image roles, duration, resolution, and ratio before calling Magpie. Reference images must be binary or base64 data; URLs are not downloaded. A Cephalon reference route sends only `reference_images`, never `input_reference`, `last_frame`, or a generic `content` array, and rejects mixed image/frame inputs. A first/last-frame route sends only `input_reference` and `last_frame`, never `reference_images`. There is no provider failover: a failed Cephalon reference request is never resubmitted as plain image-to-video or to OpenDesign, and a failed OpenDesign request is never resubmitted to Cephalon.
+The connector validates model, mode, media roles, duration, resolution, and ratio before calling Magpie. Reference media must be binary or base64 data; URLs are not downloaded. H3 image-only references and the Cephalon Seedance reference routes send only `reference_images`, never `input_reference`, `last_frame`, or a generic `content` array, and reject mixed image/frame inputs. H3 mixed references instead send `content` with explicit `reference_image` and `reference_video` roles and still refuse frames. A first/last-frame route sends only `input_reference` and `last_frame`, never `reference_images`. There is no provider failover: a failed Cephalon reference request is never resubmitted as plain image-to-video or to OpenDesign, and a failed OpenDesign request is never resubmitted to Cephalon.
 
 ## Video usage
 
@@ -132,9 +132,9 @@ A first frame is passed as `input_reference`; MAGI-2 and MiniMax H3 can also use
 
 **Cephalon Seedance reference rows.** The two extra picker rows accept only `["imageReference:9"]` and 1–9 binary/base64 images. They never accept first/last frames, videos, audio, or arbitrary `other` fields. They send `seconds`, `reference_images`, and the exact uppercase Cephalon resolution.
 
-### Reference videos and audio are not supported
+### Reference videos and audio outside H3 mixed references
 
-These providers can use images as references but not videos or audio. Open Design's media API takes only `images` with the roles `first_frame`, `last_frame` and `reference`, and Magpie's OpenDesign plugin has no field for a reference video or reference audio. OpenDesign's Seedance currently refuses a last frame, so plain Seedance rows remain text/single-image only. Toonflow therefore shows "当前模型没有适合这些参考素材的生成模式" (no suitable generation mode for these references) when a video node has a video or audio reference wired in, and the adapter refuses such a request itself if one reaches it. This applies to every shipped model; the modes declared in `magpieVideo.ts` match what Open Design accepts, so none claims video input.
+These OpenDesign/plain-model providers can use images as references but not videos or audio. MiniMax H3 is the one shipped exception: its mixed-reference mode accepts videos in the documented image/video envelope, while H3 audio remains unsupported. Open Design's media API takes only `images` with the roles `first_frame`, `last_frame` and `reference`, and Magpie's OpenDesign plugin has no field for a reference video or reference audio. OpenDesign's Seedance currently refuses a last frame, so plain Seedance rows remain text/single-image only. Toonflow therefore shows "当前模型没有适合这些参考素材的生成模式" (no suitable generation mode for these references) for these OpenDesign/plain models when a video node has a video or audio reference wired in, and the adapter refuses such a request itself if one reaches it. This applies to every OpenDesign/plain shipped model; their modes declared in `magpieVideo.ts` match what Open Design accepts, so none claims video input.
 
 What the current connector offers:
 
