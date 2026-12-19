@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 1.5.1 - 2026-12-19
+
+### Added
+
+- Add Seedance 2.6 (`doubao-seedance-2-6-261215`, video provider 1.4.2) routed to `opendesign-plugin/doubao-seedance-2-6-261215`, for text and single-image (first frame) generation at 4–30s and 720p/1080p/4K. Reference video is not supported through this adapter.
+
 ## 1.5.0 - 2026-12-08
 
 ### Added

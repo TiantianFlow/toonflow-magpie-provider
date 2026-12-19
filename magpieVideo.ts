@@ -77,6 +77,16 @@ const VIDEO_MODELS: Record<string, VideoSpec> = {
     images: 9,
     lastFrame: false,
   },
+  "doubao-seedance-2-6-261215": {
+    kind: "plain",
+    destination: "opendesign-plugin/doubao-seedance-2-6-261215",
+    min: 4,
+    max: 30,
+    resolutions: ["720p", "1080p", "4K"],
+    ratios: ["adaptive", "16:9", "4:3", "1:1", "3:4", "9:16", "21:9"],
+    images: 1,
+    lastFrame: false,
+  },
   "doubao-seedance-2-5-260628": {
     kind: "plain",
     destination: "opendesign-plugin/doubao-seedance-2-5-260628",
@@ -310,7 +320,7 @@ async function pollAndDownload(ctx: Context, baseUrl: string, apiKey: string, vi
 export default {
   id: "magpieVideo",
   label: "magpie-video",
-  version: "1.4.1",
+  version: "1.4.2",
   readme: "通过 Magpie OpenAI 兼容视频接口生成固定路由的视频。支持提交、轮询、下载和任务恢复。",
   rules: [
     {
@@ -351,6 +361,13 @@ export default {
       type: "video",
       mode: [["imageReference:9"]],
       durationResolutionMap: [{ duration: [4, 30], resolution: ["720P", "1080P"], ratio: ["adaptive", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] }],
+    },
+    {
+      id: "doubao-seedance-2-6-261215",
+      label: "Seedance 2.6",
+      type: "video",
+      mode: ["text", "singleImage"],
+      durationResolutionMap: [{ duration: [4, 30], resolution: ["720p", "1080p", "4K"], ratio: ["adaptive", "16:9", "4:3", "1:1", "3:4", "9:16", "21:9"] }],
     },
     {
       id: "doubao-seedance-2-5-260628",

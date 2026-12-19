@@ -101,6 +101,7 @@ Video requests call `POST /videos`, poll `GET /videos/{id}`, and download `GET /
 | `minimax-h3` | `cephalon/minimax-h3` | text, first/last frame, up to 9 references |
 | `seedance-2.0-ref` | `cephalon/seedance-2.0` | up to 9 references only |
 | `seedance-2.5-ref` | `cephalon/seedance-2.5` | up to 9 references only |
+| `doubao-seedance-2-6-261215` | `opendesign-plugin/doubao-seedance-2-6-261215` | text, single image |
 | `doubao-seedance-2-5-260628` | `opendesign-plugin/doubao-seedance-2-5-260628` | text, single image |
 | `doubao-seedance-2-5-flash-261115` | `opendesign-plugin/doubao-seedance-2-5-flash-261115` | text, single image |
 | `doubao-seedance-2-0-260128` | `opendesign-plugin/doubao-seedance-2-0-260128` | text, single image |
@@ -117,6 +118,7 @@ A first frame is passed as `input_reference`; MAGI-2 and MiniMax H3 can also use
 
 | Model | Modes advertised | Duration | Resolutions | Ratios | Images | Audio | Provenance |
 | --- | --- | --- | --- | --- | ---: | --- | --- |
+| Seedance 2.6 | `text`, `singleImage` | 4–30s | 720p/1080p/4K | adaptive, 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 1 (first frame) | unknown | Catalogue-only; reference video not supported through this adapter |
 | Seedance 2.5 | `text`, `singleImage` | 4–30s | 480p/720p/1080p | adaptive, 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 1 (first frame) | unknown | OpenDesign first-frame image-to-video verified live |
 | Seedance 2.5 Flash | `text`, `singleImage` | 4–30s | 480p/720p | adaptive, 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 1 (first frame) | unknown | First frame verified live |
 | Seedance 2.0 | `text`, `singleImage` | 4–30s | 480p/720p/1080p/4k | 16:9, 9:16, 1:1 | 1 (first frame) | unknown | Catalogue-only |

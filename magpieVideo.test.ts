@@ -48,6 +48,7 @@ describe("Magpie video provider", () => {
       "minimax-h3",
       "seedance-2.0-ref",
       "seedance-2.5-ref",
+      "doubao-seedance-2-6-261215",
       "doubao-seedance-2-5-260628",
       "doubao-seedance-2-5-flash-261115",
       "doubao-seedance-2-0-260128",
@@ -438,6 +439,7 @@ describe("fixed Cephalon Seedance reference routing", () => {
 describe("fixed plain Seedance routing", () => {
   test("maps text and i2v requests only to OpenDesign and rejects frames", async () => {
     const plain = [
+      ["doubao-seedance-2-6-261215", "opendesign-plugin/doubao-seedance-2-6-261215"],
       ["doubao-seedance-2-5-260628", "opendesign-plugin/doubao-seedance-2-5-260628"],
       ["doubao-seedance-2-5-flash-261115", "opendesign-plugin/doubao-seedance-2-5-flash-261115"],
       ["doubao-seedance-2-0-260128", "opendesign-plugin/doubao-seedance-2-0-260128"],
@@ -492,7 +494,7 @@ describe("fixed plain Seedance routing", () => {
 });
 
 describe("single-image (first frame) models", () => {
-  const firstFrameOnly = ["doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115", "doubao-seedance-2-0-260128", "wan-2.7"];
+  const firstFrameOnly = ["doubao-seedance-2-6-261215", "doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115", "doubao-seedance-2-0-260128", "wan-2.7"];
 
   test("accepts the Toonflow singleImage still in images[] as the first frame", async () => {
     for (const model of firstFrameOnly) {
