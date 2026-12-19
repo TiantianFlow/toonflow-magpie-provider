@@ -101,7 +101,7 @@ Video requests call `POST /videos`, poll `GET /videos/{id}`, and download `GET /
 | `minimax-h3` | `cephalon/minimax-h3` | text, first/last frame, up to 9 references |
 | `seedance-2.0-ref` | `cephalon/seedance-2.0` | up to 9 references only |
 | `seedance-2.5-ref` | `cephalon/seedance-2.5` | up to 9 references only |
-| `doubao-seedance-2-6-261215` | `opendesign-plugin/doubao-seedance-2-6-261215` | text, single image |
+| `doubao-seedance-2-6-261215` | `opendesign-plugin/doubao-seedance-2-6-261215` | text, single image, up to 10 reference videos |
 | `doubao-seedance-2-5-260628` | `opendesign-plugin/doubao-seedance-2-5-260628` | text, single image |
 | `doubao-seedance-2-5-flash-261115` | `opendesign-plugin/doubao-seedance-2-5-flash-261115` | text, single image |
 | `doubao-seedance-2-0-260128` | `opendesign-plugin/doubao-seedance-2-0-260128` | text, single image |
@@ -118,7 +118,7 @@ A first frame is passed as `input_reference`; MAGI-2 and MiniMax H3 can also use
 
 | Model | Modes advertised | Duration | Resolutions | Ratios | Images | Audio | Provenance |
 | --- | --- | --- | --- | --- | ---: | --- | --- |
-| Seedance 2.6 | `text`, `singleImage` | 4–30s | 720p/1080p/4K | adaptive, 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 1 (first frame) | unknown | Catalogue-only; reference video not supported through this adapter |
+| Seedance 2.6 | `text`, `singleImage`, `["videoReference:10"]` | 4–30s | 720p/1080p/4K | adaptive, 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 1 (first frame) | unknown | Binary/base64 reference videos only, up to 10 |
 | Seedance 2.5 | `text`, `singleImage` | 4–30s | 480p/720p/1080p | adaptive, 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 1 (first frame) | unknown | OpenDesign first-frame image-to-video verified live |
 | Seedance 2.5 Flash | `text`, `singleImage` | 4–30s | 480p/720p | adaptive, 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 | 1 (first frame) | unknown | First frame verified live |
 | Seedance 2.0 | `text`, `singleImage` | 4–30s | 480p/720p/1080p/4k | 16:9, 9:16, 1:1 | 1 (first frame) | unknown | Catalogue-only |
@@ -141,7 +141,7 @@ A first frame is passed as `input_reference`; MAGI-2 and MiniMax H3 can also use
 
 ### Reference videos and audio outside H3 mixed references
 
-These OpenDesign/plain-model providers can use images as references but not videos or audio. MiniMax H3 is the one shipped exception: its mixed-reference mode accepts videos in the documented image/video envelope, while H3 audio remains unsupported. Open Design's media API takes only `images` with the roles `first_frame`, `last_frame` and `reference`, and Magpie's OpenDesign plugin has no field for a reference video or reference audio. OpenDesign's Seedance currently refuses a last frame, so plain Seedance rows remain text/single-image only. Toonflow therefore shows "当前模型没有适合这些参考素材的生成模式" (no suitable generation mode for these references) for these OpenDesign/plain models when a video node has a video or audio reference wired in, and the adapter refuses such a request itself if one reaches it. This applies to every OpenDesign/plain shipped model; their modes declared in `magpieVideo.ts` match what Open Design accepts, so none claims video input.
+These OpenDesign/plain-model providers can use images as references but not videos or audio, except Seedance 2.6's standalone reference-video mode. Seedance 2.6 accepts one to ten binary or base64 videos in a top-level `videos` array. Each decoded video is limited to 8,000,000 bytes and the decoded total is limited to 16,000,000 bytes. URL media inputs remain refused in this Toonflow adapter. Existing first-frame image fields can be sent alongside videos. MiniMax H3 remains the other shipped exception with its mixed-reference image/video envelope, while H3 audio remains unsupported. Open Design's Seedance currently refuses a last frame, so plain Seedance rows other than 2.6 remain text/single-image only.
 
 What the current connector offers:
 
@@ -149,7 +149,7 @@ What the current connector offers:
 - **MiniMax H3:** text, first/last frame, up to 9 image references (`imageReference:9`), or the full Toonflow mixed-reference envelope of 0–9 images plus 0–3 videos with at least one item. Live Toonflow validation passed for one image reference at 768P and four seconds.
 - **Seedance 2.0/2.5 (Reference):** up to 9 image references (`imageReference:9`). Live Toonflow validation passed for one image reference at 720P, four seconds, and 16:9.
 - **Seedance 2.x and Wan 2.7:** one first-frame image (the `singleImage` mode), plus text.
-- **Video-to-video or reference-video generation outside H3:** pick a model from another Toonflow provider that declares `videoReference` modes, or connect an upstream that accepts reference videos (for example a Volcengine Ark key behind Magpie for Seedance). Other routes in this repository do not add that capability.
+- **Video-to-video or reference-video generation outside H3 and Seedance 2.6:** pick a model from another Toonflow provider that declares `videoReference` modes, or connect an upstream that accepts reference videos (for example a Volcengine Ark key behind Magpie for Seedance). Other routes in this repository do not add that capability.
 
 MAGI-2 always generates native synchronized audio; `generate_audio: false` is refused. Other plain models pass `generate_audio` through when provided. MiniMax H3 and Cephalon reference rows reject `generateAudio` because their connector route does not advertise audio control.
 

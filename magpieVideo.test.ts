@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import provider from "./magpieVideo";
 
-type CapturedCall = { url: string; method: string; body?: unknown };
+type CapturedCall = { url: string; method: string; body?: unknown; rawBody?: string };
 
 function context(captured: CapturedCall[], saved?: { current: unknown }, statuses: Array<number | "error"> = [], postStatuses: Array<number | "error"> = []) {
   return {
@@ -12,7 +12,7 @@ function context(captured: CapturedCall[], saved?: { current: unknown }, statuse
     tool: {
       async fetch(url: string, init?: RequestInit) {
         const method = init?.method ?? "GET";
-        captured.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+        captured.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined, rawBody: init?.body ? String(init.body) : undefined });
         if (method === "POST") {
           const scripted = postStatuses.shift();
           if (scripted === "error") throw new Error("socket hang up");
@@ -544,17 +544,144 @@ describe("single-image (first frame) models", () => {
   });
 });
 
+describe("Seedance 2.6 reference-video routing", () => {
+  const mode = ["videoReference:10"];
+
+  test("sends ordered binary and base64 videos with existing first-frame fields", async () => {
+    const captured: CapturedCall[] = [];
+    await provider.generateVideo.call(context(captured), {
+      model: "doubao-seedance-2-6-261215",
+      prompt: "keep the motion",
+      mode,
+      videos: [videoReference, base64Video("DA0=")],
+      images: [reference],
+      duration: 8,
+      resolution: "1080p",
+      ratio: "9:16",
+      generateAudio: true,
+    });
+    expect(captured[0].body).toEqual({
+      model: "opendesign-plugin/doubao-seedance-2-6-261215",
+      prompt: "keep the motion",
+      videos: ["data:video/mp4;base64,BwgJ", "data:video/mp4;base64,DA0="],
+      duration: 8,
+      resolution: "1080p",
+      ratio: "adaptive",
+      input_reference: "data:image/png;base64,AQID",
+      generate_audio: true,
+    });
+  });
+
+  test("omits optional fields when absent and keeps today's no-video payloads byte-identical", async () => {
+    const snapshots: Array<{ request: Parameters<typeof provider.generateVideo>[0]; expected: string }> = [
+      {
+        request: { model: "doubao-seedance-2-6-261215", prompt: "p", mode: "text" },
+        expected: '{"model":"opendesign-plugin/doubao-seedance-2-6-261215","prompt":"p"}',
+      },
+      {
+        request: { model: "doubao-seedance-2-6-261215", prompt: "p", mode: "singleImage", images: [reference] },
+        expected: '{"model":"opendesign-plugin/doubao-seedance-2-6-261215","prompt":"p","input_reference":"data:image/png;base64,AQID"}',
+      },
+    ];
+    for (const snapshot of snapshots) {
+      const captured: CapturedCall[] = [];
+      await provider.generateVideo.call(context(captured), snapshot.request);
+      expect(captured[0].rawBody).toBe(snapshot.expected);
+    }
+    await expect(provider.generateVideo.call(context([]), {
+      model: "doubao-seedance-2-6-261215", prompt: "p", mode: "singleImage", images: [reference, reference],
+    })).rejects.toThrow("仅支持 1 张首帧图片");
+    await expect(provider.generateVideo.call(context([]), {
+      model: "doubao-seedance-2-6-261215", prompt: "p", mode: "singleImage", lastFrame: reference,
+    })).rejects.toThrow("仅支持首帧图片");
+  });
+
+  test("accepts the standalone mode with one to ten videos and rejects URL videos", async () => {
+    const ten = Array.from({ length: 10 }, (_, index) => ({ type: "binary" as const, data: new Uint8Array([index]), mimeType: "video/webm" }));
+    const captured: CapturedCall[] = [];
+    await provider.generateVideo.call(context(captured), { model: "doubao-seedance-2-6-261215", prompt: "p", mode, videos: ten });
+    expect((captured[0].body as { videos: string[] }).videos).toHaveLength(10);
+    expect((captured[0].body as { videos: string[] }).videos[0]).toBe("data:video/webm;base64,AA==");
+    await expect(provider.generateVideo.call(context([]), {
+      model: "doubao-seedance-2-6-261215", prompt: "p", mode, videos: [{ type: "url", url: "https://example.com/video.mp4" }],
+    })).rejects.toThrow("不支持 URL");
+  });
+
+  test("rejects per-item and total decoded video byte limits before fetch", async () => {
+    const overItem = { type: "binary" as const, data: new Uint8Array(8_000_001), mimeType: "video/mp4" };
+    const overTotal = [
+      { type: "binary" as const, data: new Uint8Array(8_000_000), mimeType: "video/mp4" },
+      { type: "binary" as const, data: new Uint8Array(8_000_001), mimeType: "video/mp4" },
+    ];
+    await expect(provider.generateVideo.call(context([]), { model: "doubao-seedance-2-6-261215", prompt: "p", mode, videos: [overItem] })).rejects.toThrow("8,000,000");
+    await expect(provider.generateVideo.call(context([]), { model: "doubao-seedance-2-6-261215", prompt: "p", mode, videos: overTotal })).rejects.toThrow("8,000,000");
+    const totalLimit: CapturedCall[] = [];
+    await expect(provider.generateVideo.call(context(totalLimit), {
+      model: "doubao-seedance-2-6-261215", prompt: "p", mode,
+      videos: [
+        { type: "binary", data: new Uint8Array(8_000_000), mimeType: "video/mp4" },
+        { type: "binary", data: new Uint8Array(8_000_000), mimeType: "video/mp4" },
+        { type: "binary", data: new Uint8Array(1), mimeType: "video/mp4" },
+      ],
+    })).rejects.toThrow("16,000,000");
+    expect(totalLimit).toHaveLength(0);
+  });
+
+  test("keeps one-image first-frame requests working when the caller supplies the video mode token", async () => {
+    const captured: CapturedCall[] = [];
+    await provider.generateVideo.call(context(captured), {
+      model: "doubao-seedance-2-6-261215", prompt: "p", mode, images: [reference],
+    });
+    expect(captured[0].body).toEqual({
+      model: "opendesign-plugin/doubao-seedance-2-6-261215",
+      prompt: "p",
+      input_reference: "data:image/png;base64,AQID",
+    });
+  });
+
+  test("validates supplied reference-video generation options", async () => {
+    for (const request of [
+      { duration: 3 },
+      { duration: 31 },
+      { resolution: "480p" },
+      { ratio: "2:1" },
+    ]) {
+      const captured: CapturedCall[] = [];
+      await expect(provider.generateVideo.call(context(captured), {
+        model: "doubao-seedance-2-6-261215", prompt: "p", mode, videos: [videoReference], ...request,
+      })).rejects.toThrow();
+      expect(captured).toHaveLength(0);
+    }
+  });
+
+  test("keeps reference-video refusal for every other plain model", async () => {
+    const captured: CapturedCall[] = [];
+    await expect(provider.generateVideo.call(context(captured), {
+      model: "doubao-seedance-2-5-260628", prompt: "p", mode, videos: [videoReference],
+    })).rejects.toThrow("不支持参考视频");
+    expect(captured).toHaveLength(0);
+  });
+});
+
 describe("advertised modes", () => {
   const modes = Object.fromEntries(provider.models.map((model) => [model.id, model.mode]));
-  // Mirrors Toonflow's videoGenerationNode getMatchingModes: these string modes and imageReference:N arrays are the ones the canvas offers.
-  const toonflowStringModes = ["text", "singleImage", "startEndRequired", "endFrameOptional", "startFrameOptional"];
+  // Ported from HBAI-Ltd/Toonflow-app packages/nodes/videoGenerationNode/src/index.vue:538-549.
+  const getMatchingModes = (choice: { mode: Array<string | string[]> }, counts: { image: number; video: number; audio: number }) => choice.mode.filter((mode) => {
+    const { image, video, audio } = counts;
+    if (Array.isArray(mode)) return image + video + audio > 0 && Object.entries(counts).every(([type, count]) =>
+      count <= Number(mode.find((item) => item.startsWith(`${type}Reference:`))?.split(":")[1] ?? 0)
+    );
+    if (mode === "text") return image + video + audio === 0;
+    if (video || audio) return false;
+    if (mode === "singleImage") return image === 1;
+    if (mode === "startEndRequired") return image === 2;
+    return ["endFrameOptional", "startFrameOptional"].includes(mode) && image >= 1 && image <= 2;
+  });
 
   test("only uses mode names Toonflow's canvas recognizes", () => {
     for (const [id, list] of Object.entries(modes)) {
       for (const mode of list) {
-        const ok = typeof mode === "string" ? toonflowStringModes.includes(mode) : mode.length === 1
-          ? /^imageReference:[1-9]\d?$/.test(mode[0])
-          : mode.length === 2 && /^imageReference:[1-9]\d?$/.test(mode[0]) && /^videoReference:[1-9]\d?$/.test(mode[1]);
+        const ok = typeof mode === "string" ? ["text", "singleImage", "startEndRequired", "endFrameOptional", "startFrameOptional"].includes(mode) : mode.every((token) => /^(image|video)Reference:[1-9]\d?$/.test(token));
         expect({ id, mode, ok }).toEqual({ id, mode, ok: true });
       }
     }
@@ -564,11 +691,22 @@ describe("advertised modes", () => {
     expect(modes["minimax-h3"]).toEqual(["text", "singleImage", "startEndRequired", ["imageReference:9"], ["imageReference:9", "videoReference:3"]]);
     expect(modes["seedance-2.0-ref"]).toEqual([["imageReference:9"]]);
     expect(modes["seedance-2.5-ref"]).toEqual([["imageReference:9"]]);
+    expect(modes["doubao-seedance-2-6-261215"]).toEqual(["text", "singleImage", ["videoReference:10"]]);
     for (const id of ["doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115", "doubao-seedance-2-0-260128", "wan-2.7"]) {
       expect(modes[id]).toEqual(["text", "singleImage"]);
     }
     expect(modes["magi-2"]).toEqual(["text", "singleImage", "startEndRequired", ["imageReference:5"]]);
     expect(JSON.stringify(provider.models)).not.toContain("startEnd\"");
+  });
+
+  test("matches standalone Seedance 2.6 video mode against media counts", () => {
+    const choice = provider.models.find((model) => model.id === "doubao-seedance-2-6-261215")!;
+    expect(getMatchingModes(choice, { image: 0, video: 1, audio: 0 })).toEqual([["videoReference:10"]]);
+    expect(getMatchingModes(choice, { image: 0, video: 10, audio: 0 })).toEqual([["videoReference:10"]]);
+    expect(getMatchingModes(choice, { image: 0, video: 11, audio: 0 })).toEqual([]);
+    expect(getMatchingModes(choice, { image: 1, video: 0, audio: 0 })).toEqual(["singleImage"]);
+    expect(getMatchingModes(choice, { image: 1, video: 1, audio: 0 })).toEqual([]);
+    expect(getMatchingModes(choice, { image: 0, video: 1, audio: 1 })).toEqual([]);
   });
 
   test("MAGI-2 start/end mode submits a first and last frame", async () => {
