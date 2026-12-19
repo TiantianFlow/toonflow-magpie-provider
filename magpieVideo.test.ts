@@ -572,6 +572,35 @@ describe("Seedance 2.6 reference-video routing", () => {
     });
   });
 
+  test("omits absent options, preserves videos-only ratio, and forwards data URL base64", async () => {
+    const omitted: CapturedCall[] = [];
+    await provider.generateVideo.call(context(omitted), {
+      model: "doubao-seedance-2-6-261215", prompt: "p", mode, videos: [videoReference],
+    });
+    expect(omitted[0].body).toEqual({
+      model: "opendesign-plugin/doubao-seedance-2-6-261215",
+      prompt: "p",
+      videos: ["data:video/mp4;base64,BwgJ"],
+    });
+    expect(omitted[0].body).not.toHaveProperty("duration");
+    expect(omitted[0].body).not.toHaveProperty("resolution");
+    expect(omitted[0].body).not.toHaveProperty("ratio");
+    expect(omitted[0].body).not.toHaveProperty("generate_audio");
+
+    const ratio: CapturedCall[] = [];
+    await provider.generateVideo.call(context(ratio), {
+      model: "doubao-seedance-2-6-261215", prompt: "p", mode, videos: [videoReference], ratio: "16:9",
+    });
+    expect(ratio[0].body).toMatchObject({ ratio: "16:9" });
+
+    const dataUrl: CapturedCall[] = [];
+    const input = base64Video("data:video/webm;base64,AA==", "video/webm");
+    await provider.generateVideo.call(context(dataUrl), {
+      model: "doubao-seedance-2-6-261215", prompt: "p", mode, videos: [input],
+    });
+    expect(dataUrl[0].body).toMatchObject({ videos: ["data:video/webm;base64,AA=="] });
+  });
+
   test("omits optional fields when absent and keeps today's no-video payloads byte-identical", async () => {
     const snapshots: Array<{ request: Parameters<typeof provider.generateVideo>[0]; expected: string }> = [
       {

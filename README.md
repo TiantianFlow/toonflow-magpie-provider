@@ -148,7 +148,7 @@ What the current connector offers:
 - **MAGI-2:** up to 5 image references (`imageReference:5`), or a first and last frame (`startEndRequired`). Use it for "these characters/frames" prompts. It does not follow the motion of a source video.
 - **MiniMax H3:** text, first/last frame, up to 9 image references (`imageReference:9`), or the full Toonflow mixed-reference envelope of 0–9 images plus 0–3 videos with at least one item. Live Toonflow validation passed for one image reference at 768P and four seconds.
 - **Seedance 2.0/2.5 (Reference):** up to 9 image references (`imageReference:9`). Live Toonflow validation passed for one image reference at 720P, four seconds, and 16:9.
-- **Seedance 2.x and Wan 2.7:** one first-frame image (the `singleImage` mode), plus text.
+- **Seedance 2.0/2.5 and Wan 2.7:** one first-frame image (the `singleImage` mode), plus text.
 - **Video-to-video or reference-video generation outside H3 and Seedance 2.6:** pick a model from another Toonflow provider that declares `videoReference` modes, or connect an upstream that accepts reference videos (for example a Volcengine Ark key behind Magpie for Seedance). Other routes in this repository do not add that capability.
 
 MAGI-2 always generates native synchronized audio; `generate_audio: false` is refused. Other plain models pass `generate_audio` through when provided. MiniMax H3 and Cephalon reference rows reject `generateAudio` because their connector route does not advertise audio control.
