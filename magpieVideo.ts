@@ -45,6 +45,11 @@ type VideoSpec = {
   lastFrame: boolean;
 };
 
+const SEEDANCE_26_MODEL = "doubao-seedance-2-6-261215";
+const SEEDANCE_26_REFERENCE_MODE = "videoReference:10";
+const MAX_REFERENCE_VIDEO_BYTES = 8_000_000;
+const MAX_REFERENCE_VIDEO_TOTAL_BYTES = 16_000_000;
+
 const VIDEO_MODELS: Record<string, VideoSpec> = {
   "minimax-h3": {
     kind: "h3",
@@ -176,6 +181,31 @@ function toDataUrl(input: MediaInput, fallbackMime = "image/png"): string {
     return input.data.startsWith("data:") ? input.data : `data:${mime};base64,${input.data}`;
   }
   return `data:${mime};base64,${Buffer.from(input.data).toString("base64")}`;
+}
+
+function toReferenceVideoDataUrl(input: MediaInput): { dataUrl: string; byteLength: number } {
+  if (input.type === "url") {
+    throw new Error("Seedance 2.6 参考视频不支持 URL，请使用 base64 或二进制素材");
+  }
+  const declaredMime = input.mimeType?.split(";")[0]?.trim().toLowerCase() || "video/mp4";
+  if (input.type === "binary") {
+    const bytes = Buffer.from(input.data);
+    if (!bytes.byteLength) throw new Error("Seedance 2.6 参考视频不能为空");
+    return { dataUrl: `data:${declaredMime};base64,${bytes.toString("base64")}`, byteLength: bytes.byteLength };
+  }
+
+  const match = input.data.startsWith("data:")
+    ? /^data:([^;,]+);base64,([A-Za-z0-9+/]*={0,2})$/.exec(input.data)
+    : /^([A-Za-z0-9+/]*={0,2})$/.exec(input.data);
+  if (!match) throw new Error("Seedance 2.6 参考视频必须是有效的 base64 数据");
+  const mime = input.data.startsWith("data:") ? match[1].trim().toLowerCase() : declaredMime;
+  const payload = input.data.startsWith("data:") ? match[2] : match[1];
+  const bytes = Buffer.from(payload, "base64");
+  if (!bytes.byteLength) throw new Error("Seedance 2.6 参考视频不能为空");
+  return {
+    dataUrl: input.data.startsWith("data:") ? input.data : `data:${mime};base64,${payload}`,
+    byteLength: bytes.byteLength,
+  };
 }
 
 function toVideoDataUrl(input: MediaInput): string {
@@ -320,7 +350,7 @@ async function pollAndDownload(ctx: Context, baseUrl: string, apiKey: string, vi
 export default {
   id: "magpieVideo",
   label: "magpie-video",
-  version: "1.4.2",
+  version: "1.4.3",
   readme: "通过 Magpie OpenAI 兼容视频接口生成固定路由的视频。支持提交、轮询、下载和任务恢复。",
   rules: [
     {
@@ -366,7 +396,7 @@ export default {
       id: "doubao-seedance-2-6-261215",
       label: "Seedance 2.6",
       type: "video",
-      mode: ["text", "singleImage"],
+      mode: ["text", "singleImage", ["videoReference:10"]],
       durationResolutionMap: [{ duration: [4, 30], resolution: ["720p", "1080p", "4K"], ratio: ["adaptive", "16:9", "4:3", "1:1", "3:4", "9:16", "21:9"] }],
     },
     {
@@ -416,7 +446,9 @@ export default {
     const prompt = typeof request.prompt === "string" ? request.prompt.trim() : "";
     if (!prompt) throw new Error("请输入视频生成提示词");
     if (request.audios?.length) throw new Error("视频生成不支持参考音频");
-    if (spec.kind !== "h3" && request.videos?.length) throw new Error("视频生成不支持参考视频");
+    const isSeedance26 = request.model === SEEDANCE_26_MODEL;
+    const hasReferenceVideos = Boolean(request.videos?.length);
+    if (hasReferenceVideos && spec.kind !== "h3" && !isSeedance26) throw new Error("视频生成不支持参考视频");
     if (Object.keys(request.other ?? {}).length > 0) throw new Error("不支持额外的厂商专属参数");
     if (request.generateAudio === false && request.model === "magi-2") {
       throw new Error("MAGI-2 始终生成原生同步音频，不支持关闭 generateAudio");
@@ -526,7 +558,78 @@ export default {
       return pollAndDownload(this, baseUrl, apiKey, videoId);
     }
 
-    const plainMode = request.mode ?? (request.firstFrame || request.lastFrame || request.images?.length ? "singleImage" : "text");
+    if (isSeedance26 && hasReferenceVideos) {
+      if (!Array.isArray(request.mode) || request.mode.length !== 1 || request.mode[0] !== SEEDANCE_26_REFERENCE_MODE) {
+        throw new Error(`${request.model} 不支持的模式：${JSON.stringify(request.mode)}`);
+      }
+      const videos = request.videos ?? [];
+      if (videos.length < 1 || videos.length > 10) {
+        throw new Error(`${request.model} 需要提交 1 到 10 个参考视频`);
+      }
+      const encodedVideos = videos.map(toReferenceVideoDataUrl);
+      const totalVideoBytes = encodedVideos.reduce((total, video) => {
+        if (video.byteLength > MAX_REFERENCE_VIDEO_BYTES) {
+          throw new Error(`Seedance 2.6 单个参考视频不能超过 ${MAX_REFERENCE_VIDEO_BYTES.toLocaleString("en-US")} 字节`);
+        }
+        return total + video.byteLength;
+      }, 0);
+      if (totalVideoBytes > MAX_REFERENCE_VIDEO_TOTAL_BYTES) {
+        throw new Error(`Seedance 2.6 参考视频总大小不能超过 ${MAX_REFERENCE_VIDEO_TOTAL_BYTES.toLocaleString("en-US")} 字节`);
+      }
+
+      const body: Record<string, unknown> = { model: spec.destination, prompt, videos: encodedVideos.map((video) => video.dataUrl) };
+      if (request.duration !== undefined) {
+        if (!Number.isInteger(request.duration) || request.duration < spec.min || request.duration > spec.max) {
+          throw new Error(`${request.model} 支持 ${spec.min} 到 ${spec.max} 秒时长`);
+        }
+        body.duration = request.duration;
+      }
+      if (request.resolution !== undefined) {
+        if (!spec.resolutions.includes(request.resolution)) {
+          throw new Error(`${request.model} 支持的分辨率：${spec.resolutions.join("、")}`);
+        }
+        body.resolution = request.resolution;
+      }
+      const stills = request.images ?? [];
+      const totalImages = (request.firstFrame ? 1 : 0) + (request.lastFrame ? 1 : 0) + stills.length;
+      if (totalImages > spec.images) {
+        throw new Error(`${request.model} 仅支持 1 张首帧图片，收到 ${totalImages} 张`);
+      }
+      if (!spec.lastFrame && request.lastFrame) throw new Error(`${request.model} 仅支持首帧图片`);
+      const firstFrame = request.firstFrame ?? stills[0];
+      if (request.ratio !== undefined) {
+        if (!spec.ratios.includes(request.ratio)) {
+          throw new Error(`${request.model} 不支持的画面比例：${request.ratio}`);
+        }
+        body.ratio = request.ratio;
+      }
+      if (firstFrame && body.ratio !== undefined && body.ratio !== "adaptive") body.ratio = "adaptive";
+      if (firstFrame) body.input_reference = toDataUrl(firstFrame);
+      if (request.lastFrame) body.last_frame = toDataUrl(request.lastFrame);
+      if (request.generateAudio !== undefined) body.generate_audio = request.generateAudio;
+
+      const submitRes = await this.tool.fetch(`${baseUrl}/videos`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!submitRes.ok) {
+        const detail = await readErrorBody(submitRes, this.tool.errorMessage);
+        throw new Error(`视频提交失败（HTTP ${submitRes.status}）：${detail}`);
+      }
+      const created = (await submitRes.json()) as { id?: unknown };
+      const videoId = typeof created?.id === "string" ? created.id.trim() : "";
+      if (!videoId) throw new Error("Magpie 视频接口未返回任务 ID");
+      await this.saveTaskData?.({ videoId, apiUrl: baseUrl });
+      return pollAndDownload(this, baseUrl, apiKey, videoId);
+    }
+
+    const requestedPlainMode = request.mode ?? (request.firstFrame || request.lastFrame || request.images?.length ? "singleImage" : "text");
+    const plainMode = isSeedance26 && Array.isArray(requestedPlainMode)
+      && requestedPlainMode.length === 1 && requestedPlainMode[0] === SEEDANCE_26_REFERENCE_MODE
+      && !hasReferenceVideos && (request.images?.length === 1 || Boolean(request.firstFrame))
+      ? "singleImage"
+      : requestedPlainMode;
     const allowedPlainModes = spec.lastFrame
       ? ["text", "singleImage", "startEndRequired", `imageReference:${spec.images}`]
       : ["text", "singleImage"];

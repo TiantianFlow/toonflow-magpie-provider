@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 1.5.2 - 2026-12-19
+
+### Added
+
+- Add Seedance 2.6 reference-video input through provider version 1.4.3. Binary and base64 videos are sent as ordered data URLs with 8,000,000-byte per-video and 16,000,000-byte total decoded limits.
+
 ## 1.5.1 - 2026-12-19
 
 ### Added
